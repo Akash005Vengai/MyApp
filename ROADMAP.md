@@ -1,0 +1,37 @@
+# Implementation backlog
+
+Each row depends on the earlier foundation it consumes. All items after Phase 0 await approval. First deliver the Reading Tracker vertical slice as one acceptance milestone across Phases 2–5, pulling a minimal private feedback increment forward from Phase 9.
+
+| Phase / work item | Deliverables | Acceptance gate |
+|---|---|---|
+| 0 / P0 | Host inventory, SRS, designs, version baseline and decisions | Operator confirms target host, live inventory and initial design. Target host confirmed |
+| 1 / F01 | Maven Wrapper, Java package boundaries, React strict build, PostgreSQL Compose dev and Flyway | Reproducible clean builds and migrations, health endpoint verified |
+| 1 / F02 | CI build, formatting, dependency checks, ArchUnit, Testcontainers and browser harness | CI runs and records results from a clean checkout |
+| 2 / I01 | Identity, bootstrap, invite, login/logout, session and personal workspace | Token reuse and deactivated sessions denied |
+| 2 / I02 | Scoped RBAC, user and workspace management, audit, reset and throttling | Role separation, two-user authorization and revocation tests |
+| 3 / C01 | Schemas, stable ID module versions, release pointer, workspace record API | Race, invalid config and invalid records covered with real database tests |
+| 3 / C02 | Generic JSONB storage, archive/restore, pagination, fields and registered form/table rendering | Authorized CRUD and query work through API and UI |
+| 4 / A01 | Module, Field, Form, Table and Navigation builders, draft preview/validation and comparison | Reading Tracker created by Admin Studio and stale edit rejected |
+| 4 / A02 | Review/approve/publish, history and compatible rollback | Invalid or unauthorized publication blocked and compatible rollback exercised |
+| 5 / U01 | Responsive portals, dynamic discovery, preferences, search/filtering and installable PWA | Fresh publish visible without deploy. Keyboard, narrow layout and cache tests |
+| 5 / U02 | Private feedback create, track and review, then publish optional field | Full browser scenario passes with two invited users and unchanged deployed versions |
+| 6 / C03 | Component/page/dashboard builders, theme, relationship builder, conditions, validation, calculations, safe rules, templates and import/export | Typed schemas, dependency checks and rule simulation tests |
+| 7 / FIN | Accounts, transaction posting, transfers, budgets, reports, savings, loans, recurring and import/export | Ledger balance, currency precision, reversal and import deduplication tests |
+| 8 / WF | Graph editor, persistent workflow execution, outbox, approvals, delays, retries, notifications and reminders | Restart recovery, duplicate effects and scoped execution tests |
+| 9 / FB | Feedback assignments, statuses, duplicate links, comments, votes and roadmap alongside release approvals, flags and notes | Private feedback and configurable shared roadmap verified |
+| 10 / MOD | Fitness plans and workouts, task/recurrence/calendar, study sessions and revision, project milestones, habits/goals/journal and other configured trackers | Module acceptance per SRS and authorized relationships |
+| 11 / PROD | Security review, capacity tests, user/system ops, uploads, data export/deletion, deploy and recovery automation | HTTPS, private services, restart persistence, least privilege, verified restore and operator go-live authorization |
+| 12 / MOBILE | Expo, secure native auth, dynamic navigation and forms, notifications | Device smoke tests and contract parity. Offline synchronization evaluated later |
+
+## Mandatory test trace
+
+- I02 and C02 cover cross-user isolation and Configuration Admin data denial.
+- C01, A01 and A02 cover stale drafts, invalid configuration and unauthorized publication.
+- C02 and U01 cover backend validation and runtime publication rendering.
+- U02 covers feature requests and compatibility after adding fields.
+- A02 covers compatible configuration rollback.
+- FIN covers balanced transfers and reporting behavior.
+- WF covers recovery without duplicate effects.
+- PROD covers attachment ACLs and isolated backup restoration.
+
+Add module-level unit tests, PostgreSQL migrations and integration tests, HTTP contract tests, schema and renderer tests, Playwright journeys and native smoke tests as the corresponding capabilities ship. Record actual execution. Treat unverified production checks as open.

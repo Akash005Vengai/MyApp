@@ -1,0 +1,18 @@
+# Proposed version baseline
+
+Release references checked on 2026-12-11. These are design pins. Resolve them in Phase 1 clean builds, run dependency scans and record the resolved graph before adoption.
+
+| Layer | Proposed pin |
+|---|---|
+| Java | Eclipse Temurin 21.0.13.1+2 LTS. [Release](https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.13.1%2B2) |
+| Spring backend | Spring Boot 4.2.0 BOM for MVC, Security, Data JPA, Hibernate, Bean Validation, Actuator, Jackson, Flyway PostgreSQL integration, JDBC driver, Mockito, JUnit and Testcontainers. [Release](https://spring.io/blog/2026/11/19/spring-boot-4-2-0-available-now), [requirements](https://docs.spring.io/spring-boot/system-requirements.html) |
+| JUnit exception | Verify the managed major. Where the JUnit 5 preference requires an override, validate JUnit Platform alignment against Spring Test and ArchUnit before committing. Request approval if the supported managed version supersedes the requested major |
+| API / architecture testing | springdoc 3.2.1 and ArchUnit 1.5.1. [Compatibility matrix](https://springdoc.org/), [ArchUnit release](https://github.com/TNG/ArchUnit/releases/tag/v1.5.1) |
+| Build | Maven 3.9.16 and Wrapper 3.3.4 with distribution checksum. [Maven](https://maven.apache.org/docs/3.9.16/release-notes.html), [Wrapper](https://maven.apache.org/tools/wrapper/download.cgi) |
+| Web foundation | Node 24.24.0 LTS, React and React DOM 19.3.1, Vite 8.4.2, TypeScript 7.0.2 in strict mode and Tailwind 4.3.5 with accessible native controls and reviewed components. [Node](https://nodejs.org/en/blog/release/v24.24.0), [React](https://github.com/react/react/releases/tag/v19.3.1), [Vite](https://github.com/vitejs/vite/releases/tag/v8.4.2), [TypeScript](https://github.com/microsoft/TypeScript/releases/tag/v7.0.2), [Tailwind](https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5) |
+| Web slice | TanStack Query 5.108.7, React Table 8.21.3, React Hook Form 7.93.0, Zod 4.6.7 and React Router 8.5.4. Validate package peer ranges with npm before committing lockfile. [Query](https://github.com/TanStack/query/releases/tag/release-2026-12-08-0832), [Table](https://github.com/TanStack/table/releases/tag/v8.21.3), [Forms](https://github.com/react-hook-form/react-hook-form/releases/tag/v7.93.0), [Zod](https://github.com/colinhacks/zod/releases/tag/v4.6.7), [Router](https://github.com/remix-run/react-router/releases/tag/react-router%408.5.4) |
+| Web testing | Vitest 5.1.2 and Playwright 1.66.0 with matching browser revisions. [Vitest](https://github.com/vitest-dev/vitest/releases/tag/v5.1.2), [Playwright](https://github.com/microsoft/playwright/releases/tag/v1.66.0) |
+| Data | PostgreSQL 18.7. [Release](https://www.postgresql.org/docs/release/18.7/) |
+| Infrastructure candidates | Docker Engine 29.10.2 and Compose 5.8.1 if a new installation is necessary and approved. Reuse compatible existing tooling. Host Nginx is preferred subject to package and TLS verification. Caddy 2.11.9 is the fallback candidate. [Engine](https://docs.docker.com/engine/release-notes/29/#29102), [Compose](https://github.com/docker/compose/releases/tag/v5.8.1), [Caddy](https://github.com/caddyserver/caddy/releases/tag/v2.11.9) |
+
+Pin npm dependencies and lockfile, Docker base images by digest and Maven plugins explicitly or through the pinned parent. Recheck patch releases and advisories before go-live. Select dnd-kit, React Flow, charts and PWA helpers when their capabilities enter the backlog. Pin Expo, React Native, Expo Router and SecureStore together at Phase 12 using the SDK compatibility matrix.
