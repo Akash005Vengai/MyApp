@@ -10,9 +10,11 @@ Proposed scope is the current Reading Tracker workflow, including sign-in, works
 
 ## 2. Rehearse in isolation
 
-- [ ] Build production images and start a separate Compose project with disposable secrets and synthetic data. Verify Flyway on fresh PostgreSQL and restart persistence.
-- [ ] Test administrator setup, invitations, login, revocation, recovery and two-user isolation. Publish Reading Tracker, create and reopen a record, and verify private feedback visibility. Add coverage where existing suites leave gaps.
-- [ ] Back up the rehearsal database, restore into a separate database and verify records and permissions. Document recovery commands and elapsed time. Require a tested recovery plan before any destructive migration.
+- [x] Build production images and start a separate Compose project with disposable secrets and synthetic data. Verify Flyway on fresh PostgreSQL and restart persistence.
+- [x] Test administrator setup, invitations, login, revocation, recovery and two-user isolation. Publish Reading Tracker, create and reopen a record, and verify private feedback visibility. Add coverage where existing suites leave gaps.
+- [x] Back up the rehearsal database, restore into a separate database and verify records and permissions. Document recovery commands and elapsed time. Require a tested recovery plan before any destructive migration.
+
+The rehearsal used the production Compose images, a private Unix socket and synthetic accounts. A backend restart preserved sessions and data. The restored database passed the record and feedback access checks through the gateway. See the [restore rehearsal commands](RESTORE_REHEARSAL.md).
 
 ## 3. Prepare the VPS with operator approval
 
