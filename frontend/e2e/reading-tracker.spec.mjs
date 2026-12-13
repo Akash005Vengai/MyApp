@@ -1,0 +1,318 @@
+import { expect, test } from '@playwright/test';
+
+const profile = { id: 'reader', displayName: 'Reader', personalWorkspaceId: 'home', canInvite: false };
+const modules = '/api/v1/workspaces/home/modules';
+
+async function setup(page, extra = {}) {
+  await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'available' } }));
+  await page.route('**/api/v1/me', (route) => route.fulfill({ json: { ...profile, ...extra } }));
+  await page.route('**/api/v1/auth/csrf', (route) => route.fulfill({
+    json: { headerName: 'X-CSRF-TOKEN', token: 'fixture-csrf' },
+  }));
+}
+
+test('admin configures and previews a module and the user form follows the published definition', async ({ page }) => {
+  await setup(page, { canConfigureModules: true, canPublishModules: true, canApproveReleases: true });
+  let draft;
+  let published;
+  let release;
+  let record;
+  await page.route('**' + modules, (route) => route.fulfill({ json: published ? [published] : [] }));
+  await page.route('**/api/v1/admin/modules/reading_tracker/draft', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 404 });
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    draft = { id: 'module', key: 'reading_tracker', version: 1, revision: 0,
+      definition: route.request().postDataJSON().definition };
+    expect(draft.definition.dependencies).toEqual([{ moduleKey: 'reading_notes', fieldId: 'title', type: 'TEXT' }]);
+    return route.fulfill({ json: draft });
+  });
+  const releasePath = '/api/v1/admin/modules/reading_tracker/releases';
+  await page.route('**' + releasePath, (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ kind: 'PUBLISH', version: 1, revision: 0 });
+      release = { id: 'release', kind: 'PUBLISH', state: 'IN_REVIEW', targetVersion: 1,
+        targetRevision: 0, definition: draft.definition };
+      return route.fulfill({ status: 201, json: release });
+    }
+    return route.fulfill({ json: {
+      activeVersion: published?.version ?? null,
+      publishedVersions: published ? [{ version: 1, revision: 0 }] : [],
+      releases: release ? [release] : [],
+    } });
+  });
+  await page.route('**' + releasePath + '/release/review', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ decision: 'APPROVED', comment: 'Layout checked' });
+    release = { ...release, state: 'APPROVED', reviewComment: 'Layout checked' };
+    return route.fulfill({ json: release });
+  });
+  await page.route('**' + releasePath + '/release/apply', (route) => {
+    expect(release.state).toBe('APPROVED');
+    published = draft;
+    release = { ...release, state: 'PUBLISHED' };
+    return route.fulfill({ json: release });
+  });
+  const records = modules + '/reading_tracker/records';
+  await page.route('**' + records, (route) => {
+    record = { id: 'book', schemaVersion: 1, revision: 0, data: route.request().postDataJSON().data };
+    expect(record.data).toEqual({ title: 'Dune', finished_on: '2026-12-13', pages: 412, status: 'Finished' });
+    return route.fulfill({ status: 201, json: record });
+  });
+  await page.route('**' + records + '/book', (route) => {
+    const { revision, data } = route.request().postDataJSON();
+    expect(revision).toBe(0);
+    record = { ...record, revision: 1, data };
+    return route.fulfill({ json: record });
+  });
+  await page.route('**' + records + '/book/archive', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ revision: 1 });
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto('/admin');
+  await page.getByLabel('Module key', { exact: true }).fill('reading_tracker');
+  await page.getByRole('button', { name: 'Open module or start draft' }).click();
+  await page.getByLabel('Module name').fill('Reading Tracker');
+  for (const [index, id, label, type] of [
+    [1, 'title', 'Title', 'TEXT'], [2, 'finished_on', 'Date finished', 'DATE'],
+    [3, 'pages', 'Pages', 'INTEGER'], [4, 'status', 'Reading status', 'SINGLE_SELECT'],
+  ]) {
+    await page.getByRole('button', { name: 'Add field' }).click();
+    const field = page.getByRole('group', { name: 'Field ' + index });
+    await field.getByLabel('Field ID').fill(id);
+    await field.getByLabel('Field label').fill(label);
+    await field.getByLabel('Field type').selectOption(type);
+    if (type === 'SINGLE_SELECT') await field.getByLabel('Options, separated by commas').fill('Reading, Finished');
+  }
+  await page.getByLabel('Form field IDs, in order').fill('title, finished_on, pages, status');
+  await page.getByLabel('Table field IDs, in order').fill('title, status');
+  await page.getByRole('button', { name: 'Add module dependency' }).click();
+  await page.getByLabel('Target module key').fill('reading_notes');
+  await page.getByLabel('Target field ID').fill('title');
+  await page.getByLabel('Required field type').selectOption('TEXT');
+  await page.getByRole('button', { name: 'Preview module' }).click();
+  await expect(page.getByRole('heading', { name: 'Preview · Reading Tracker' })).toBeVisible();
+  await page.getByRole('button', { name: 'Validate and save draft' }).click();
+  await page.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(page.getByText('Draft submitted.', { exact: false })).toBeVisible();
+  await page.getByLabel('Release module key').fill('reading_tracker');
+  await page.getByRole('button', { name: 'Load releases' }).click();
+  await expect(page.getByRole('button', { name: 'Apply release' })).toHaveCount(0);
+  await page.getByLabel('Review comment').fill('Layout checked');
+  await page.getByRole('button', { name: 'Save review' }).click();
+  await page.getByRole('button', { name: 'Apply release' }).click();
+  await expect(page.getByText('Release published.', { exact: true })).toBeVisible();
+
+  await expect(page.getByRole('region', { name: 'Modules', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'User portal' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByRole('region', { name: 'Module Studio' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'View modules' }).click();
+  await page.getByLabel('Module', { exact: true }).selectOption('reading_tracker');
+  await page.getByRole('button', { name: 'New record' }).click();
+  const user = page.getByRole('region', { name: 'Modules', exact: true });
+  await user.getByLabel('Title', { exact: true }).fill('Dune');
+  await user.getByLabel('Date finished').fill('2026-12-13');
+  await user.getByLabel('Pages').fill('412');
+  await user.getByLabel('Reading status').selectOption('Finished');
+  await user.getByRole('button', { name: 'Save record' }).click();
+  await expect(user.getByRole('cell', { name: 'Dune' })).toBeVisible();
+  await user.getByRole('button', { name: 'Edit', exact: true }).click();
+  await user.getByLabel('Title', { exact: true }).fill('Dune Messiah');
+  await user.getByRole('button', { name: 'Save record' }).click();
+  await expect(user.getByRole('cell', { name: 'Dune Messiah' })).toBeVisible();
+  await user.getByRole('button', { name: 'Archive', exact: true }).click();
+  await user.getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(user.getByText('Record archived.')).toBeVisible();
+});
+
+test('private feedback is submitted, reviewed and refreshed by the creator', async ({ page }) => {
+  await setup(page, { canReviewFeedback: true });
+  let item;
+  await page.route('**/api/v1/feedback', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: item ? [item] : [] });
+    item = { ...route.request().postDataJSON(), id: 'request', status: 'SUBMITTED', revision: 0 };
+    return route.fulfill({ status: 201, json: item });
+  });
+  await page.route('**/api/v1/admin/feedback', (route) => route.fulfill({ json: [item] }));
+  await page.route('**/api/v1/admin/feedback/request/status', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ status: 'UNDER_REVIEW', revision: 0 });
+    item = { ...item, status: 'UNDER_REVIEW', revision: 1 };
+    return route.fulfill({ json: item });
+  });
+  await page.goto('/app');
+  const privatePanel = page.getByRole('region', { name: 'Private feedback' });
+  const review = page.getByRole('region', { name: 'Review feedback' });
+  await privatePanel.getByLabel('Feature request title').fill('Add notes');
+  await privatePanel.getByLabel('Description').fill('An optional notes field for every book.');
+  await privatePanel.getByRole('button', { name: 'Submit feature request' }).click();
+  await expect(privatePanel.getByText('Submitted', { exact: true })).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await page.getByRole('link', { name: 'Admin Studio' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(privatePanel).toHaveCount(0);
+  await review.getByRole('button', { name: 'View review queue' }).click();
+  await review.getByRole('button', { name: 'Start review' }).click();
+  await expect(review.getByText('Under review', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'User portal' }).click();
+  await privatePanel.getByRole('button', { name: 'View my requests' }).click();
+  await expect(privatePanel.getByText('Under review', { exact: true })).toBeVisible();
+});
+
+test('rollback is submitted and approved before changing the active version', async ({ page }) => {
+  await setup(page, { canPublishModules: true, canApproveReleases: true });
+  const path = '**/api/v1/admin/modules/reading_tracker/releases';
+  let activeVersion = 2;
+  let rollback;
+  await page.route(path, (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ kind: 'ROLLBACK', version: 1, revision: 3 });
+      rollback = { id: 'rollback', kind: 'ROLLBACK', state: 'IN_REVIEW', targetVersion: 1,
+        targetRevision: 3, definition: { name: 'Reading Tracker', fields: [], form: [], columns: [] } };
+      return route.fulfill({ status: 201, json: rollback });
+    }
+    return route.fulfill({ json: {
+      activeVersion, releases: rollback ? [rollback] : [],
+      publishedVersions: [{ version: 2, revision: 0 }, { version: 1, revision: 3 }],
+    } });
+  });
+  await page.route(path + '/rollback/review', (route) => {
+    rollback = { ...rollback, state: 'APPROVED' };
+    return route.fulfill({ json: rollback });
+  });
+  await page.route(path + '/rollback/apply', (route) => {
+    expect(rollback.state).toBe('APPROVED');
+    activeVersion = 1;
+    rollback = { ...rollback, state: 'PUBLISHED' };
+    return route.fulfill({ json: rollback });
+  });
+
+  await page.goto('/admin');
+  await page.getByLabel('Release module key').fill('reading_tracker');
+  await page.getByRole('button', { name: 'Load releases' }).click();
+  await page.getByLabel('Restore a published version').selectOption('1');
+  await page.getByRole('button', { name: 'Submit rollback for review' }).click();
+  await expect(page.getByText('In review', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apply rollback' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save review' }).click();
+  await page.getByRole('button', { name: 'Apply rollback' }).click();
+  await expect(page.getByText('Active version 1', { exact: false })).toBeVisible();
+});
+
+test('publisher selects approved releases from different modules and applies one batch', async ({ page }) => {
+  await setup(page, { canPublishModules: true });
+  let appliedBatch;
+  const fixtures = [
+    { key: 'reading_tracker', id: 'reading-release', kind: 'PUBLISH', version: 2 },
+    { key: 'reading_notes', id: 'notes-release', kind: 'ROLLBACK', version: 1 },
+  ];
+  for (const fixture of fixtures) {
+    await page.route('**/api/v1/admin/modules/' + fixture.key + '/releases', (route) => route.fulfill({ json: {
+      activeVersion: appliedBatch ? fixture.version : 1,
+      publishedVersions: [],
+      releases: [{ id: fixture.id, kind: fixture.kind, targetVersion: fixture.version,
+        state: appliedBatch ? 'PUBLISHED' : 'APPROVED', batchId: appliedBatch, definition: { name: fixture.key } }],
+    } }));
+  }
+  await page.route('**/api/v1/admin/module-release-batches', (route) => {
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    const body = route.request().postDataJSON();
+    expect(body.releaseIds).toEqual(['reading-release', 'notes-release']);
+    expect(body.batchId).toMatch(/^[0-9a-f-]{36}$/);
+    appliedBatch = body.batchId;
+    return route.fulfill({ json: { id: appliedBatch, releases: fixtures } });
+  });
+
+  await page.goto('/admin');
+  const key = page.getByLabel('Release module key');
+  for (const fixture of fixtures) {
+    await key.fill(fixture.key);
+    await page.getByRole('button', { name: 'Load releases' }).click();
+    await page.getByRole('button', { name: 'Add to release batch' }).click();
+  }
+  const batch = page.getByRole('group', { name: 'Release batch' });
+  await expect(batch.getByText('reading_tracker · Publish version 2')).toBeVisible();
+  await expect(batch.getByText('reading_notes · Restore version 1')).toBeVisible();
+  await batch.getByRole('button', { name: 'Apply release batch' }).click();
+  await expect(page.getByText('Release batch applied.')).toBeVisible();
+  await expect(batch).toHaveCount(0);
+  await expect(page.getByText(/^Batch [0-9a-f-]{36}$/)).toBeVisible();
+});
+
+test('user links and unlinks a target using a published relationship', async ({ page }) => {
+  await setup(page);
+  const definition = {
+    name: 'Reading Tracker', fields: [{ id: 'title', label: 'Title', type: 'TEXT', required: true }],
+    form: ['title'], columns: ['title'],
+    relationships: [{ key: 'related', label: 'Related books', targetModule: 'books', cardinality: 'MANY_TO_MANY' }],
+  };
+  const source = { id: 'source', schemaVersion: 1, revision: 0, data: { title: 'Dune' } };
+  const target = { id: 'target', schemaVersion: 1, revision: 0, data: { title: 'Dune Messiah' } };
+  let linked = false;
+  await page.route('**' + modules, (route) => route.fulfill({ json: [
+    { id: 'tracker', key: 'reading_tracker', version: 1, revision: 0, definition },
+    { id: 'books', key: 'books', version: 1, revision: 0, definition: { ...definition, name: 'Books', relationships: [] } },
+  ] }));
+  await page.route('**' + modules + '/reading_tracker/records?limit=20', (route) => route.fulfill({ json: [source] }));
+  await page.route('**' + modules + '/books/records?limit=20', (route) => route.fulfill({ json: [target] }));
+  const path = '**' + modules + '/reading_tracker/records/source/relationships/related';
+  await page.route(path, (route) => route.fulfill({ json: linked ? [target] : [] }));
+  await page.route(path + '/target', (route) => {
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    linked = route.request().method() === 'PUT';
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'View modules' }).click();
+  await page.getByLabel('Module', { exact: true }).selectOption('reading_tracker');
+  await page.getByRole('button', { name: 'View records' }).click();
+  await page.getByRole('button', { name: 'Record links' }).click();
+  const links = page.getByRole('region', { name: 'Record links' });
+  await links.getByLabel('Relationship', { exact: true }).selectOption('related');
+  await links.getByRole('button', { name: 'Find target records' }).click();
+  await links.getByLabel('Target record').selectOption('target');
+  await links.getByRole('button', { name: 'Link record', exact: true }).click();
+  await expect(links.getByText('Record linked.')).toBeVisible();
+  await links.getByRole('button', { name: 'Unlink', exact: true }).click();
+  await expect(links.getByText('No linked records.')).toBeVisible();
+});
+
+test('creates a record with a required target in a shared workspace', async ({ page }) => {
+  await setup(page);
+  const root = '/api/v1/workspaces/shared/modules';
+  const definition = {
+    name: 'Reading Tracker', fields: [{ id: 'title', label: 'Title', type: 'TEXT', required: true }],
+    form: ['title'], columns: ['title'],
+    relationships: [{ key: 'book', label: 'Book', targetModule: 'books', cardinality: 'MANY_TO_ONE', required: true }],
+  };
+  await page.route('**/api/v1/workspaces', (route) => route.fulfill({
+    json: [{ id: 'shared', name: 'Reading club', kind: 'SHARED', canWriteRecords: true }],
+  }));
+  await page.route('**' + root, (route) => route.fulfill({ json: [
+    { id: 'tracker', key: 'reading_tracker', version: 1, revision: 0, definition },
+    { id: 'books', key: 'books', version: 1, revision: 0, definition: { ...definition, name: 'Books', relationships: [] } },
+  ] }));
+  await page.route('**' + root + '/books/records?limit=20', (route) => route.fulfill({ json: [
+    { id: 'book', ownerId: 'another-manager', schemaVersion: 1, revision: 0, data: { title: 'Dune' } },
+  ] }));
+  await page.route('**' + root + '/reading_tracker/records', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ data: { title: 'Reading session' }, links: { book: ['book'] } });
+    return route.fulfill({
+      status: 201,
+      json: { id: 'record', ownerId: 'reader', schemaVersion: 1, revision: 0, data: { title: 'Reading session' } },
+    });
+  });
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'View workspaces' }).click();
+  await page.getByLabel('Workspace', { exact: true }).selectOption('shared');
+  await page.getByRole('button', { name: 'Open workspace modules' }).click();
+  await page.getByRole('button', { name: 'View modules' }).click();
+  await page.getByLabel('Module', { exact: true }).selectOption('reading_tracker');
+  await page.getByRole('button', { name: 'New record' }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Reading session');
+  await page.getByRole('button', { name: 'Load targets for Book' }).click();
+  await page.getByLabel('Book (required)').selectOption('book');
+  await page.getByRole('button', { name: 'Save record' }).click();
+  await expect(page.getByRole('cell', { name: 'Reading session' })).toBeVisible();
+});

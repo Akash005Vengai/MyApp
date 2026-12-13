@@ -1,0 +1,82 @@
+import { mutate, request, requireStatus } from '../api';
+
+export const fieldTypes = ['TEXT', 'DATE', 'INTEGER', 'SINGLE_SELECT'] as const;
+export type FieldType = typeof fieldTypes[number];
+export interface Field { id: string; label: string; type: FieldType; required: boolean; options?: string[] | null }
+export interface ModuleDependency { moduleKey: string; fieldId: string; type: FieldType }
+export const relationshipCardinalities = ['ONE_TO_ONE', 'ONE_TO_MANY', 'MANY_TO_ONE', 'MANY_TO_MANY'] as const;
+export type Cardinality = typeof relationshipCardinalities[number];
+export interface Relationship { key: string; label: string; targetModule: string; cardinality: Cardinality; required?: boolean; hierarchical?: boolean }
+export interface Definition { name: string; fields: Field[]; form: string[]; columns: string[]; dependencies?: ModuleDependency[]; relationships?: Relationship[] }
+export interface Module { id: string; key: string; version: number; revision: number; definition: Definition }
+export type Values = Record<string, string | number | null>;
+export interface Entry { id: string; ownerId?: string; schemaVersion: number; revision: number; data: Values }
+export const recordsPageSize = 20;
+
+function modulesPath(workspace: string) {
+  return '/workspaces/' + encodeURIComponent(workspace) + '/modules';
+}
+function recordsPath(workspace: string, key: string) {
+  return modulesPath(workspace) + '/' + encodeURIComponent(key) + '/records';
+}
+function adminPath(key: string) {
+  return '/admin/modules/' + encodeURIComponent(key);
+}
+
+export async function listModules(workspace: string): Promise<Module[]> {
+  const response = await request(modulesPath(workspace));
+  requireStatus(response, 200);
+  return response.json() as Promise<Module[]>;
+}
+export async function getDraft(key: string): Promise<Module | null> {
+  const response = await request(adminPath(key) + '/draft');
+  if (response.status === 404) return null;
+  requireStatus(response, 200);
+  return response.json() as Promise<Module>;
+}
+export async function saveDraft(key: string, definition: Definition, draft: Module | null): Promise<Module> {
+  const response = await mutate(adminPath(key) + '/draft', {
+    definition, ...(draft ? { version: draft.version, revision: draft.revision } : {}),
+  }, 200, 'PUT');
+  return response.json() as Promise<Module>;
+}
+export async function listRecords(workspace: string, key: string, after?: string): Promise<Entry[]> {
+  const query = new URLSearchParams({ limit: String(recordsPageSize) });
+  if (after) query.set('after', after);
+  const response = await request(recordsPath(workspace, key) + '?' + query);
+  requireStatus(response, 200);
+  return response.json() as Promise<Entry[]>;
+}
+export async function saveRecord(workspace: string, key: string, data: Values, entry?: Entry, links?: Record<string, string[]>): Promise<Entry> {
+  const path = recordsPath(workspace, key);
+  const response = entry
+    ? await mutate(path + '/' + encodeURIComponent(entry.id), { data, revision: entry.revision }, 200, 'PUT')
+    : await mutate(path, links && Object.keys(links).length ? { data, links } : { data }, 201);
+  return response.json() as Promise<Entry>;
+}
+export async function archiveRecord(workspace: string, key: string, entry: Entry): Promise<void> {
+  await mutate(recordsPath(workspace, key) + '/' + encodeURIComponent(entry.id) + '/archive',
+    { revision: entry.revision }, 204);
+}
+
+function relationshipPath(workspace: string, module: string, source: string, key: string) {
+  return recordsPath(workspace, module) + '/' + encodeURIComponent(source) + '/relationships/' + encodeURIComponent(key);
+}
+
+export async function listLinks(workspace: string, module: string, source: string, key: string, after?: string): Promise<Entry[]> {
+  const query = after ? '?after=' + encodeURIComponent(after) : '';
+  const response = await request(relationshipPath(workspace, module, source, key) + query);
+  requireStatus(response, 200);
+  return response.json() as Promise<Entry[]>;
+}
+
+export async function setLink(workspace: string, module: string, source: string, key: string,
+                              target: string, linked: boolean): Promise<void> {
+  await mutate(relationshipPath(workspace, module, source, key) + '/' + encodeURIComponent(target),
+    null, 204, linked ? 'PUT' : 'DELETE');
+}
+
+export async function replaceLink(workspace: string, module: string, source: string, key: string,
+                                  targetId: string): Promise<void> {
+  await mutate(relationshipPath(workspace, module, source, key), { targetId }, 204, 'PUT');
+}

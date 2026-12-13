@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: lifeos
+  datasource:
+    url: ${LIFEOS_DATABASE_URL}
+    username: ${LIFEOS_DATABASE_USER}
+    password: ${LIFEOS_DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: 8
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    clean-disabled: true
+    schemas: lifeos
+    default-schema: lifeos
+  session:
+    timeout: 30m
+    jdbc:
+      initialize-schema: never
+      table-name: lifeos.spring_session
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  address: ${LIFEOS_BIND_ADDRESS:127.0.0.1}
+  port: ${LIFEOS_PORT:8090}
+  shutdown: graceful
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        name: LIFEOS_SESSION
+        secure: ${LIFEOS_SECURE_COOKIE:true}
+        http-only: true
+        same-site: lax
+  tomcat:
+    max-http-form-post-size: 16KB
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+
+management:
+  server:
+    address: 127.0.0.1
+    port: ${LIFEOS_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
+springdoc:
+  api-docs:
+    enabled: false
+
+lifeos:
+  releases:
+    allow-solo-approval: ${LIFEOS_ALLOW_SOLO_RELEASE_APPROVAL:false}

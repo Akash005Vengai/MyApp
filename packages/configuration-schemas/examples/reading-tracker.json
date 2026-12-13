@@ -1,0 +1,17 @@
+{
+  "name": "Reading Tracker",
+  "fields": [
+    { "id": "title", "label": "Title", "type": "TEXT", "required": true },
+    { "id": "finished_on", "label": "Date finished", "type": "DATE", "required": false },
+    { "id": "pages", "label": "Pages", "type": "INTEGER", "required": false },
+    {
+      "id": "status",
+      "label": "Reading status",
+      "type": "SINGLE_SELECT",
+      "required": true,
+      "options": ["Planned", "Reading", "Finished"]
+    }
+  ],
+  "form": ["title", "finished_on", "pages", "status"],
+  "columns": ["title", "status", "pages", "finished_on"]
+}

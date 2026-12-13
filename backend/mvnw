@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+base_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+properties="$base_dir/.mvn/wrapper/maven-wrapper.properties"
+distribution_url=$(sed -n 's/^distributionUrl=//p' "$properties")
+distribution_checksum=$(sed -n 's/^distributionSha512Sum=//p' "$properties")
+archive_name=${distribution_url##*/}
+distribution_name=${archive_name%-bin.tar.gz}
+cache_dir="${MAVEN_USER_HOME:-$HOME/.m2}/wrapper/dists/$distribution_name/$distribution_checksum"
+maven="$cache_dir/$distribution_name/bin/mvn"
+
+if [ ! -x "$maven" ]; then
+    mkdir -p -- "$cache_dir"
+    staging_dir=$(mktemp -d "$cache_dir/.download.XXXXXX")
+    trap 'rm -rf -- "$staging_dir"' EXIT
+    trap 'exit 1' HUP INT TERM
+    curl --fail --silent --show-error --location --proto '=https' \
+        --output "$staging_dir/$archive_name" "$distribution_url"
+    (cd "$staging_dir" && printf '%s  %s\n' "$distribution_checksum" "$archive_name" | sha512sum -c -)
+    tar -xzf "$staging_dir/$archive_name" -C "$staging_dir"
+    # Install by rename so parallel wrapper invocations never see a partial Maven tree.
+    if ! mv -T -- "$staging_dir/$distribution_name" "$cache_dir/$distribution_name"; then
+        test -x "$maven"
+    fi
+    rm -rf -- "$staging_dir"
+    trap - EXIT HUP INT TERM
+fi
+
+cd "$base_dir"
+exec "$maven" "$@"

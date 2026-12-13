@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  background: light-dark(#eef2ed, #131b17);
+  color: light-dark(#20382d, #e5f2e9);
+}
+
+.entry-layout {
+  background: light-dark(#fbfdf9, #1d2d24);
+  border-color: light-dark(#a7bdb0, #6b8476);
+}
+
+.entry-brand {
+  background: #184734;
+  color: #f1f8ee;
+}
+
+.panel-heading {
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.identity-form {
+  display: grid;
+  gap: 0.65rem;
+  border-color: light-dark(#a7bdb0, #6b8476);
+}
+
+.identity-form label {
+  font-weight: 550;
+  font-size: 0.9rem;
+}
+
+.identity-form input {
+  background: light-dark(#fff, #17261e);
+  border: 1px solid light-dark(#7e9988, #89a698);
+  border-radius: 0.5rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+}
+
+.button-primary,
+.button-secondary {
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.6rem 0.8rem;
+}
+
+.button-primary {
+  background: light-dark(#20563e, #a6d8b9);
+  color: light-dark(#fff, #12271b);
+}
+
+.button-secondary {
+  background: light-dark(#e2ede5, #334c3f);
+  border-color: light-dark(#809a88, #8eac99);
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+:where(button, input, summary):focus-visible {
+  outline: 2px solid light-dark(#20563e, #bde7cb);
+  outline-offset: 3px;
+}
+
+.form-error {
+  color: light-dark(#982526, #ffb5b5);
+}
+
+.workspace-select {
+  background: light-dark(#fff, #17261e);
+  border: 1px solid light-dark(#7e9988, #89a698);
+  border-radius: 0.5rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+}
+
+.workspace-select:focus-visible {
+  outline: 2px solid light-dark(#20563e, #bde7cb);
+  outline-offset: 3px;
+}
