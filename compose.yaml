@@ -1,0 +1,113 @@
+name: lifeos-prod
+
+x-logging: &bounded-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  gateway:
+    image: lifeos-gateway:${LIFEOS_IMAGE_TAG:?Set an immutable LifeOS image tag}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/gateway.Dockerfile
+    user: "10001:${LIFEOS_NGINX_GID:?Set the host Nginx worker group ID}"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [app]
+    volumes:
+      - type: bind
+        source: ${LIFEOS_INGRESS_DIRECTORY:?Set the private Unix socket directory}
+        target: /ingress
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *bounded-logging
+    healthcheck:
+      test: [CMD-SHELL, 'test -S /ingress/gateway.sock && kill -0 "$$(cat /tmp/nginx.pid)"']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  backend:
+    image: lifeos-backend:${LIFEOS_IMAGE_TAG:?Set an immutable LifeOS image tag}
+    build:
+      context: backend
+    user: "10001:10001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [app, data]
+    environment:
+      LIFEOS_BIND_ADDRESS: 0.0.0.0
+      LIFEOS_DATABASE_URL: jdbc:postgresql://postgres:5432/lifeos
+      LIFEOS_DATABASE_USER: lifeos
+      LIFEOS_SECURE_COOKIE: "true"
+      LIFEOS_BOOTSTRAP_EMAIL: ${LIFEOS_BOOTSTRAP_EMAIL:-}
+      LIFEOS_BOOTSTRAP_PASSWORD_FILE: ${LIFEOS_BOOTSTRAP_PASSWORD_FILE:-}
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -XX:ActiveProcessorCount=1
+    secrets:
+      - source: database_password
+        target: LIFEOS_DATABASE_PASSWORD
+      - source: bootstrap_password
+        target: bootstrap_password
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 704m
+    logging: *bounded-logging
+    healthcheck:
+      test: [CMD, /opt/lifeos/healthcheck]
+      start_period: 45s
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  postgres:
+    image: postgres:18.7
+    networks: [data]
+    environment:
+      POSTGRES_DB: lifeos
+      POSTGRES_USER: lifeos
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets: [database_password]
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=20]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    mem_limit: 400m
+    logging: *bounded-logging
+    healthcheck:
+      test: [CMD, pg_isready, -h, "127.0.0.1", -U, lifeos, -d, lifeos]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  app:
+    internal: true
+  data:
+    internal: true
+
+secrets:
+  database_password:
+    file: ${LIFEOS_DATABASE_SECRET_FILE:?Set an absolute database password file path}
+  bootstrap_password:
+    file: ${LIFEOS_BOOTSTRAP_SECRET_FILE:?Set an absolute bootstrap password file path}
+
+volumes:
+  postgres-data:

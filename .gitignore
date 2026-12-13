@@ -1,3 +1,9 @@
 data/
 .env
 node_modules/
+backend/target/
+frontend/dist/
+frontend/.vite/
+playwright-report/
+test-results/
+.env.production
