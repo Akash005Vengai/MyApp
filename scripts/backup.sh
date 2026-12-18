@@ -21,11 +21,18 @@ flock -n 9 || fail 'A LifeOS backup is already running.'
 
 backup_compose=(docker compose --project-name "$compose_project" --env-file "$production_env" --file "$project_root/compose.yaml")
 archive="$backup_directory/lifeos-$(date -u +%Y%m%dT%H%M%SZ).dump"
-[[ ! -e $archive && ! -L $archive ]] || fail 'A backup with this timestamp already exists.'
+[[ ! -e $archive && ! -L $archive && ! -e $archive.sha256 && ! -L $archive.sha256 ]] ||
+    fail 'A backup with this timestamp already exists.'
 partial_archive=$(mktemp "$backup_directory/.lifeos-XXXXXXXX.part")
-trap 'rm -f -- "$partial_archive"' EXIT
+trap 'rm -f -- "$partial_archive" "$partial_archive.sha256"' EXIT
 
 "${backup_compose[@]}" exec -T postgres pg_dump --format=custom --username=lifeos lifeos > "$partial_archive"
-"${backup_compose[@]}" exec -T postgres pg_restore --list < "$partial_archive" >/dev/null
+# Decode every data block without executing the generated SQL.
+"${backup_compose[@]}" exec -T postgres pg_restore --file=/dev/null < "$partial_archive"
+digest=$(sha256sum < "$partial_archive")
+printf '%s  %s\n' "${digest%% *}" "${archive##*/}" > "$partial_archive.sha256"
+mv -T -- "$partial_archive.sha256" "$archive.sha256"
 mv -T -- "$partial_archive" "$archive"
-printf 'LifeOS backup saved to %s\n' "$archive"
+cd -- "$backup_directory"
+sha256sum --check --status "${archive##*/}.sha256" || fail 'Backup checksum verification failed.'
+printf 'LifeOS backup saved and checksum verified at %s\n' "$archive"

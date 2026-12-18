@@ -45,10 +45,12 @@ On 2026-12-18 a fresh rehearsal matched all three running image IDs for release 
 ## 3. Prepare the VPS with operator approval
 
 - [x] Confirm the target VPS, capacity, existing services and hostname. Obtain approval for host changes. The operator approved using `akash-app.duckdns.org` for LifeOS.
-- [ ] Follow the runbook for DNS, TLS renewal, private socket permissions, external secret files and .env.production with a unique release tag. Save the prior Nginx configuration. Configure scheduled backups and alerts.
-- [ ] Validate Nginx and run ./scripts/deploy.sh --check. Confirm the release matches the tested commit and no LifeOS installation is already running. An existing installation requires a separate upgrade plan.
+- [x] Verify DNS, TLS renewal, private socket permissions, external secret files and the release tag. Save the prior Nginx configuration.
+- [x] Validate Nginx, run `./scripts/deploy.sh --check` and verify the existing installation with `./scripts/health-check.sh`. Release `147d918` passed these checks on 2026-12-18.
+- [ ] Install the production backup service, enable the daily timer and check the first archive.
+- [ ] Configure off-host storage, retention and failure alerts. Verify retrieval and restore from the remote copy.
 
-Phase 3 recheck passed Nginx validation, trusted TLS, the HTTP redirect, and local deployment preflight. The local backup job and daily timer were prepared and an archive restored successfully into a fresh synthetic PostgreSQL instance. Off-host storage, retention, alert delivery, and timer installation remain open. [VPS backup setup](VPS_DEPLOYMENT.md#database-backups).
+The local backup script produced a private synthetic archive and SHA-256 checksum. Both the checksum and PostgreSQL rejected a truncated copy. A restore of the intact archive reproduced record, feedback and role assignment counts. [VPS backup setup](VPS_DEPLOYMENT.md#database-backups).
 
 ## 4. Launch and verify
 
