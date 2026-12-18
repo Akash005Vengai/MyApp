@@ -18,7 +18,7 @@ The rehearsal used the production Compose images, a private Unix socket and synt
 
 ## 3. Prepare the VPS with operator approval
 
-- [ ] Confirm the target VPS, capacity, existing services and a dedicated hostname. Leave the legacy site untouched. Obtain approval for privileged or security-sensitive changes, including Docker access, DNS, certificates, secrets and Nginx.
+- [x] Confirm the target VPS, capacity, existing services and hostname. Obtain approval for host changes. The operator approved using `akash-app.duckdns.org` for LifeOS.
 - [ ] Follow the runbook for DNS, TLS renewal, private socket permissions, external secret files and .env.production with a unique release tag. Save the prior Nginx configuration. Configure scheduled backups and alerts.
 - [ ] Validate Nginx and run ./scripts/deploy.sh --check. Confirm the release matches the tested commit and no LifeOS installation is already running. An existing installation requires a separate upgrade plan.
 
