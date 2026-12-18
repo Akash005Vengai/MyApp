@@ -57,7 +57,16 @@ The local backup script produced a private synthetic archive and SHA-256 checksu
 Preflight passed for the local release tag `147d918`, which combines the tested patched gateway with the unchanged backend and PostgreSQL images. The production database remains on its existing volume. The operator requested startup with the open items documented. Release `147d918` passed the public HTTPS smoke checks. PostgreSQL image findings and off-host backups remain open.
 
 - [x] With deployment authorization, run ./scripts/deploy.sh --apply and ./scripts/health-check.sh. Verify container health and review startup logs for migration errors.
-- [ ] Retire bootstrap credentials after first admin creation and verify bootstrap is disabled in the running service. From an external network verify HTTPS, redirect, sign-in, a Reading Tracker save and reload, blocked management paths and no direct public database or backend ports. Check existing sites still work.
+- [x] Confirm first admin creation, service health and host network bindings. Check existing sites still work.
+- [ ] Confirm the operator can sign in and has secured the admin password. With approval, retire the bootstrap secret, clear both bootstrap settings and verify they are empty in the running backend. Removing the file contents alone does not rotate the account password.
+- [ ] From an external network verify HTTPS, redirect, blocked management paths and no direct public database or backend ports.
+- [ ] Verify sign-in, Reading Tracker save and reload from an external browser.
 - [ ] Monitor errors, restarts, disk and backup completion through the first backup cycle. Record the public URL and results before declaring the release verified.
+
+On 2026-12-18 the VPS checks passed for [LifeOS](https://akash-app.duckdns.org/). All three containers were healthy with zero restarts. All 14 migrations succeeded. The logs showed no startup errors. The default HTTP site returned 200. Ports 8090 and 9090 had no host listeners and 5432 listened only on loopback. Chromium loaded both sign-in forms and reset screens and reloaded both portals. The manual backup checksum passed again with 9 GiB available. The first scheduled backup is due on 2026-12-19 at 03:30 IST.
+
+Run `./scripts/health-check.sh --public akash-app.duckdns.org` from a separate network with Bash, curl and Python 3. This mode checks the public web routes without Docker or production secrets. Check the direct TCP ports separately from that network. The VPS passed both modes. Independent external access is still unverified.
+
+The active admin still uses the initial password and the backend still has bootstrap configured. Reading Tracker has no production definition. Use the [Reading Tracker example](../../packages/configuration-schemas/examples/reading-tracker.json) in Module Studio and have an independent reviewer approve the release before publishing. Only one account currently has approval rights.
 
 If startup or smoke checks fail, confirm gateway and backend stopped. For later failures, obtain operator approval to withdraw the new route and stop those services. Preserve the database volume and logs. Validate Nginx before reloading any reverted configuration. Diagnose in isolation and repeat failed checks before retrying. Never assume stopping containers reverses migrations.
