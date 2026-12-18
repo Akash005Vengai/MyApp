@@ -47,7 +47,7 @@ On 2026-12-18 a fresh rehearsal matched all three running image IDs for release 
 - [x] Confirm the target VPS, capacity, existing services and hostname. Obtain approval for host changes. The operator approved using `akash-app.duckdns.org` for LifeOS.
 - [x] Verify DNS, TLS renewal, private socket permissions, external secret files and the release tag. Save the prior Nginx configuration.
 - [x] Validate Nginx, run `./scripts/deploy.sh --check` and verify the existing installation with `./scripts/health-check.sh`. Release `147d918` passed these checks on 2026-12-18.
-- [ ] Install the production backup service, enable the daily timer and check the first archive.
+- [x] Install the production backup service, enable the daily timer and check the first archive. The manual service run on 2026-12-18 passed full archive decoding and SHA-256 verification. The timer is enabled for 03:30 IST daily.
 - [ ] Configure off-host storage, retention and failure alerts. Verify retrieval and restore from the remote copy.
 
 The local backup script produced a private synthetic archive and SHA-256 checksum. Both the checksum and PostgreSQL rejected a truncated copy. A restore of the intact archive reproduced record, feedback and role assignment counts. [VPS backup setup](VPS_DEPLOYMENT.md#database-backups).
