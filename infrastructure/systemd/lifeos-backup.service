@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the LifeOS production database
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/myAPP/scripts/backup.sh /var/lib/lifeos/backups
+TimeoutStartSec=30min
+UMask=0077
