@@ -7,6 +7,7 @@ COPY frontend/src src
 RUN npm run build
 
 FROM nginx:1.30.9-alpine
+RUN apk add --no-cache --upgrade 'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35'
 COPY infrastructure/proxy/gateway.conf /etc/nginx/nginx.conf
 COPY --from=build /build/dist /srv/lifeos
 USER 10001:10001
