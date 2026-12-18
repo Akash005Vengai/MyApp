@@ -40,6 +40,8 @@ The Phase 2 rerun used the gateway from `3d42f4a` and the existing PostgreSQL 18
 
 An additional isolated rehearsal restored the Debian synthetic backup into the scanned PostgreSQL 18.7 Alpine image. The restore and API and Chromium checks took 72 seconds. All 14 migrations were present, a second account was denied access, and Chromium reopened the saved book. This tested a logical restore with synthetic data. The Alpine candidate still has one critical and 33 high package findings and has no production approval. The isolated stack was stopped, and production smoke checks passed before and after the rehearsal.
 
+On 2026-12-18 a fresh rehearsal matched all three running image IDs for release `147d918`. It checked all 14 migrations, rejected reused invitations and reset codes, and denied release self-approval. Restart and API verification took 37 seconds. The rehearsal used `scripts/backup.sh` to archive synthetic data after a Chromium save and reload. Restoring to a fresh PostgreSQL instance on the same host and verifying sign-in, records and access controls took 60 seconds. Both temporary stacks stopped. Production smoke checks passed before and after the run.
+
 ## 3. Prepare the VPS with operator approval
 
 - [x] Confirm the target VPS, capacity, existing services and hostname. Obtain approval for host changes. The operator approved using `akash-app.duckdns.org` for LifeOS.
