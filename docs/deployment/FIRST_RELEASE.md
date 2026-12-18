@@ -4,9 +4,27 @@ Proposed scope is the current Reading Tracker workflow, including sign-in, works
 
 ## 1. Produce a reproducible candidate
 
-- [ ] Use a build environment with Java 21, Node from frontend/.nvmrc (24.24.0), Maven and npm registry access and authorized Docker access. The deployment host also needs these because the first installation reruns verification.
-- [ ] Resolve dependencies, review and commit frontend/package-lock.json and all required source, scripts and deployment files. Check for secrets and exclude production configuration. Obtain approval before pushing.
-- [ ] From a clean checkout run ./scripts/verify.sh. Require Maven verification, ArchUnit, real PostgreSQL tests, npm clean install, high severity audit, frontend tests, production build and Chromium tests to pass. Check for skipped suites. Review backend dependencies and built images for vulnerabilities and resolve release blockers.
+- [x] Use a build environment with Java 21, Node from frontend/.nvmrc (24.24.0), Maven and npm registry access and authorized Docker access. The deployment host also needs these because the first installation reruns verification.
+- [x] Resolve dependencies, review and commit frontend/package-lock.json and all required source, scripts and deployment files. Check for secrets and exclude production configuration. Obtain approval before pushing.
+- [x] From a clean checkout run ./scripts/verify.sh. Require Maven verification, ArchUnit, real PostgreSQL tests, npm clean install, high severity audit, frontend tests, production build and Chromium tests to pass. Check for skipped suites.
+- [ ] Review backend dependencies and built images for vulnerabilities and resolve release blockers.
+
+The clean Git export of `3d42f4a` passed `scripts/verify.sh` on 2026-12-18. It passed 11 backend tests with no skips, 3 frontend tests, 16 Chromium tests and npm audit with zero findings. GitHub returned no push or pull-request workflow run for this commit.
+
+Trivy 0.77.0 reported the following high and critical package findings. The database results include a finding in the Go standard library bundled in the `gosu` executable.
+
+| Image | Critical | High |
+|---|---:|---:|
+| Deployed backend, including Java dependencies | 0 | 0 |
+| Deployed gateway | 0 | 9 |
+| Patched and locally tested gateway | 0 | 0 |
+| Deployed PostgreSQL 18.7 | 2 | 115 |
+| Current upstream PostgreSQL 18.7 on Debian | 2 | 103 |
+| Current upstream PostgreSQL 18.7 on Alpine | 1 | 33 |
+
+The patched gateway passed Nginx validation and served the homepage and portal routes over a private socket. It is committed in `3d42f4a`. The current database image alternatives still have findings to review. Evaluate any database base-image change with a logical backup and restore before using it with the production data. Production remains stopped at the operator's request.
+
+Debian lists the scanned Trixie libxml2 package as vulnerable and classifies the issue as minor. The Go finding concerns TLS session resumption in the Go standard library bundled with gosu. The scan establishes package presence. Application reachability remains unverified. [Debian libxml2 advisory](https://security-tracker.debian.org/tracker/CVE-2026-6653) · [Go TLS advisory](https://pkg.go.dev/vuln/GO-2026-4337).
 
 ## 2. Rehearse in isolation
 
@@ -16,6 +34,8 @@ Proposed scope is the current Reading Tracker workflow, including sign-in, works
 
 The rehearsal used the production Compose images, a private Unix socket and synthetic accounts. A backend restart preserved sessions and data. The restored database passed the record and feedback access checks through the gateway. See the [restore rehearsal commands](RESTORE_REHEARSAL.md).
 
+The Phase 2 rerun used the gateway from `3d42f4a` and the existing PostgreSQL 18.7 base. All 14 migrations and the live API workflow passed. Chromium signed in, saved a book, and reopened it after a reload. The backup restored into a second PostgreSQL instance with its own volume, where API access restrictions and the browser-created record passed again. Restart verification took 36 seconds. Recovery instance startup, restore, and API and browser verification took 58 seconds. Both projects were stopped.
+
 ## 3. Prepare the VPS with operator approval
 
 - [x] Confirm the target VPS, capacity, existing services and hostname. Obtain approval for host changes. The operator approved using `akash-app.duckdns.org` for LifeOS.
@@ -24,7 +44,7 @@ The rehearsal used the production Compose images, a private Unix socket and synt
 
 ## 4. Launch and verify
 
-- [ ] With deployment authorization, run ./scripts/deploy.sh --apply and ./scripts/health-check.sh. Verify container health and review startup logs for migration errors.
+- [x] With deployment authorization, run ./scripts/deploy.sh --apply and ./scripts/health-check.sh. Verify container health and review startup logs for migration errors.
 - [ ] Retire bootstrap credentials after first admin creation and verify bootstrap is disabled in the running service. From an external network verify HTTPS, redirect, sign-in, a Reading Tracker save and reload, blocked management paths and no direct public database or backend ports. Check existing sites still work.
 - [ ] Monitor errors, restarts, disk and backup completion through the first backup cycle. Record the public URL and results before declaring the release verified.
 
