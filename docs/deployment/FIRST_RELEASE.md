@@ -16,15 +16,17 @@ Trivy 0.77.0 reported the following high and critical package findings. The data
 | Image | Critical | High |
 |---|---:|---:|
 | Deployed backend, including Java dependencies | 0 | 0 |
-| Deployed gateway | 0 | 9 |
-| Patched and locally tested gateway | 0 | 0 |
+| Previous gateway | 0 | 9 |
+| Patched gateway now running | 0 | 0 |
 | Deployed PostgreSQL 18.7 | 2 | 115 |
 | Current upstream PostgreSQL 18.7 on Debian | 2 | 103 |
 | Current upstream PostgreSQL 18.7 on Alpine | 1 | 33 |
 
-The patched gateway passed Nginx validation and served the homepage and portal routes over a private socket. It is committed in `3d42f4a`. The current database image alternatives still have findings to review. Evaluate any database base-image change with a logical backup and restore before using it with the production data. Production remains stopped at the operator's request.
+The patched gateway passed Nginx validation and served the homepage and portal routes over a private socket. It is committed in `3d42f4a`. The current database image alternatives still have findings to review. Evaluate any database base-image change with a logical backup and restore before using it with the production data. Production subsequently started on release `147d918` with the patched gateway.
 
 Debian lists the scanned Trixie libxml2 package as vulnerable and classifies the issue as minor. The Go finding concerns TLS session resumption in the Go standard library bundled with gosu. The scan establishes package presence. Application reachability remains unverified. [Debian libxml2 advisory](https://security-tracker.debian.org/tracker/CVE-2026-6653) · [Go TLS advisory](https://pkg.go.dev/vuln/GO-2026-4337).
+
+The Phase 1 follow-up matched the running `147d918` gateway, backend and database image IDs to the scan reports. Production smoke checks passed and a fresh npm audit returned zero findings. Application build and test inputs are unchanged from the verified `3d42f4a` export. GitHub reported no push or pull-request workflow runs for `147d918`.
 
 ## 2. Rehearse in isolation
 
@@ -34,7 +36,9 @@ Debian lists the scanned Trixie libxml2 package as vulnerable and classifies the
 
 The rehearsal used the production Compose images, a private Unix socket and synthetic accounts. A backend restart preserved sessions and data. The restored database passed the record and feedback access checks through the gateway. See the [restore rehearsal commands](RESTORE_REHEARSAL.md).
 
-The Phase 2 rerun used the gateway from `3d42f4a` and the existing PostgreSQL 18.7 base. All 14 migrations and the live API workflow passed. Chromium signed in, saved a book, and reopened it after a reload. The backup restored into a second PostgreSQL instance with its own volume, where API access restrictions and the browser-created record passed again. Restart verification took 36 seconds. Recovery instance startup, restore, and API and browser verification took 58 seconds. Both projects were stopped.
+The Phase 2 rerun used the gateway from `3d42f4a` and the existing PostgreSQL 18.7 base. All 14 migrations and the live API workflow passed. Chromium signed in, saved a book, and reopened it after a reload. The backup restored into a second PostgreSQL instance with its own volume, where API access restrictions and the browser-created record passed again. Restart verification took 36 seconds. Recovery instance startup, restore, and API and browser verification took 58 seconds. A later cold restart of the restored project confirmed all 14 migrations, no published container ports, API access controls, and a fresh Chromium sign-in with the restored book visible. Both projects were stopped.
+
+An additional isolated rehearsal restored the Debian synthetic backup into the scanned PostgreSQL 18.7 Alpine image. The restore and API and Chromium checks took 72 seconds. All 14 migrations were present, a second account was denied access, and Chromium reopened the saved book. This tested a logical restore with synthetic data. The Alpine candidate still has one critical and 33 high package findings and has no production approval. The isolated stack was stopped, and production smoke checks passed before and after the rehearsal.
 
 ## 3. Prepare the VPS with operator approval
 
@@ -42,7 +46,11 @@ The Phase 2 rerun used the gateway from `3d42f4a` and the existing PostgreSQL 18
 - [ ] Follow the runbook for DNS, TLS renewal, private socket permissions, external secret files and .env.production with a unique release tag. Save the prior Nginx configuration. Configure scheduled backups and alerts.
 - [ ] Validate Nginx and run ./scripts/deploy.sh --check. Confirm the release matches the tested commit and no LifeOS installation is already running. An existing installation requires a separate upgrade plan.
 
+Phase 3 recheck passed Nginx validation, trusted TLS, the HTTP redirect, and local deployment preflight. The local backup job and daily timer were prepared and an archive restored successfully into a fresh synthetic PostgreSQL instance. Off-host storage, retention, alert delivery, and timer installation remain open. [VPS backup setup](VPS_DEPLOYMENT.md#database-backups).
+
 ## 4. Launch and verify
+
+Preflight passed for the local release tag `147d918`, which combines the tested patched gateway with the unchanged backend and PostgreSQL images. The production database remains on its existing volume. The operator requested startup with the open items documented. Release `147d918` passed the public HTTPS smoke checks. PostgreSQL image findings and off-host backups remain open.
 
 - [x] With deployment authorization, run ./scripts/deploy.sh --apply and ./scripts/health-check.sh. Verify container health and review startup logs for migration errors.
 - [ ] Retire bootstrap credentials after first admin creation and verify bootstrap is disabled in the running service. From an external network verify HTTPS, redirect, sign-in, a Reading Tracker save and reload, blocked management paths and no direct public database or backend ports. Check existing sites still work.
