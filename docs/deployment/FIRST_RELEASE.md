@@ -58,14 +58,17 @@ Preflight passed for the local release tag `147d918`, which combines the tested 
 
 - [x] With deployment authorization, run ./scripts/deploy.sh --apply and ./scripts/health-check.sh. Verify container health and review startup logs for migration errors.
 - [x] Confirm first admin creation, service health and host network bindings. Check existing sites still work.
-- [ ] Confirm the operator can sign in and has secured the admin password. With approval, retire the bootstrap secret, clear both bootstrap settings and verify they are empty in the running backend. Removing the file contents alone does not rotate the account password.
+- [x] Confirm the operator can sign in to the first admin account.
+- [ ] Confirm private password storage and obtain approval to retire the bootstrap secret. Clear both bootstrap settings and verify they are empty in the running backend. Removing the file contents alone does not rotate the account password.
 - [ ] From an external network verify HTTPS, redirect, blocked management paths and no direct public database or backend ports.
-- [ ] Verify sign-in, Reading Tracker save and reload from an external browser.
-- [ ] Monitor errors, restarts, disk and backup completion through the first backup cycle. Record the public URL and results before declaring the release verified.
+- [ ] Verify Reading Tracker save and reload from a signed-in external browser.
+- [x] Monitor errors, restarts, disk and backup completion through the first backup cycle. Record the public URL and results before declaring the release verified.
 
 On 2026-12-18 the VPS checks passed for [LifeOS](https://akash-app.duckdns.org/). All three containers were healthy with zero restarts. All 14 migrations succeeded. The logs showed no startup errors. The default HTTP site returned 200. Ports 8090 and 9090 had no host listeners and 5432 listened only on loopback. Chromium loaded both sign-in forms and reset screens and reloaded both portals. The manual backup checksum passed again with 9 GiB available. The first scheduled backup is due on 2026-12-19 at 03:30 IST.
 
-Run `./scripts/health-check.sh --public akash-app.duckdns.org` from a separate network with Bash, curl and Python 3. This mode checks the public web routes without Docker or production secrets. Check the direct TCP ports separately from that network. The VPS passed both modes. Independent external access is still unverified.
+On 2026-12-19 the operator confirmed successful sign-in. The first automatic backup ran from 03:30:00 to 03:30:02 IST. The 63,629-byte archive passed independent SHA-256 verification and full decoding. Both files were root-owned with mode 0600. The VPS had 8.4 GiB free. All three containers had zero restarts and their logs and the LifeOS edge log showed no errors during the review window. Deployment preflight and HTTPS checks passed. The next run is scheduled for 2026-12-20 at 03:30 IST.
+
+Run `./scripts/health-check.sh --public akash-app.duckdns.org` from a separate network with Bash, curl and Python 3. This mode checks the public web routes without Docker or production secrets. Check the direct TCP ports separately from that network. The VPS passed both modes. Independent external network checks remain pending.
 
 The active admin still uses the initial password and the backend still has bootstrap configured. Reading Tracker has no production definition. Use the [Reading Tracker example](../../packages/configuration-schemas/examples/reading-tracker.json) in Module Studio and have an independent reviewer approve the release before publishing. Only one account currently has approval rights.
 
