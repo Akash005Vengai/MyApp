@@ -76,9 +76,9 @@ On 2026-12-19 the operator approved retiring bootstrap after signing in. Only th
 
 On 2026-12-19 the operator retained independent review. Production had one reviewer and no Reading Tracker definition. A rehearsal on a fresh PostgreSQL instance with release `147d918` passed all 14 migrations. The submission script rejected a reader account and repeat submissions. The backend denied self-approval and premature publication. A separate reviewer approved and published version 1. Chromium saved a book and reopened it after reload with all four fields intact. The isolated stack and volume were removed and production health checks passed.
 
-1. In Admin Studio, invite a trusted reviewer. After acceptance, choose **Accounts → View accounts → Grant Release Admin → Confirm change**. The reviewer must sign back in. This global role can approve and publish module releases.
+1. In Admin Studio, invite a trusted collaborator. After they accept, assign the role they need in **Accounts → View accounts**. See the [designated publisher workflow](#designated-publisher) for the role changes in the next release.
 2. In [Admin Studio](https://akash-app.duckdns.org/admin), choose **Module Studio → Preview Reading Tracker**. Try a sample book, then choose **Save as draft → Submit for review**. Sample books stay in the browser. If the module already exists, open `reading_tracker` in Module Studio to resume an existing draft or check Releases for its status. The private terminal command `python3 scripts/submit-reading-tracker.py akash-app.duckdns.org` uses the same [four-field definition](../../packages/configuration-schemas/examples/reading-tracker.json).
-3. The reviewer opens **Admin Studio → Releases**, enters `reading_tracker`, chooses **Load releases** and checks **Submitted definition**. If correct, choose **Approve → Save review → Apply release**.
+3. The reviewer opens **Admin Studio → Releases**, enters `reading_tracker`, chooses **Load releases** and checks **Submitted definition**. If correct, choose **Approve → Save review**. The publisher then chooses **Apply release**.
 4. In an external browser, open **User portal → View modules → Reading Tracker → New record**. Save a book, reload, reopen the module and select **View records → Edit**. Verify the title, date finished, page count and reading status.
 
 ### Gateway update on 2026-12-19
@@ -86,5 +86,13 @@ On 2026-12-19 the operator retained independent review. Production had one revie
 The operator approved deploying gateway `83261b6`. The production build, 3 unit tests, 19 Chromium tests, npm audit and Nginx validation passed. Trivy reported zero high or critical findings for this gateway. In a separate Compose project with PostgreSQL, Chromium verified template submission, duplicate protection, rejection of self-approval, independent approval and publication, and reopening a saved book with all four fields. The rehearsal stack and volume were removed.
 
 The live gateway passed HTTP and HTTPS checks and served the tested JavaScript and CSS byte for byte. The shared deployment tag is `83261b6`. The unchanged backend image was tagged for that release. Its original container still runs under `147d918` and the database container was preserved. Production Reading Tracker submission and independent review still require signed-in users.
+
+### Designated publisher
+
+The operator requested that only their Super Admin account publish or roll back modules. The backend checks the global publishing permission and, when set, the account in `LIFEOS_MODULE_PUBLISHER_EMAIL`. Set this value to the active publishing Super Admin in the production environment. With an empty value, publishing is available to Super Admins.
+
+After deploying the permission change, grant **Module Developer** in **Admin Studio → Accounts** to admins who should create, edit and submit drafts. The designated publisher can independently approve and publish drafts they did not contribute to. If the publisher helped create or submit a draft, a separate **Release Reviewer** can approve it. The role keeps its existing API code `RELEASE_ADMIN` and has review permissions. The designated publisher then applies the approved release.
+
+Candidate `3cb0ccd` passed backend and frontend builds and tests. Real PostgreSQL upgraded from schema 14 to 15 and confirmed that the designated account could publish and the other tested accounts received HTTP 403. Trivy found zero high or critical findings in the candidate backend and gateway, and Nginx validation passed. Production deployment awaits operator approval.
 
 If startup or smoke checks fail, confirm gateway and backend stopped. For later failures, obtain operator approval to withdraw the new route and stop those services. Preserve the database volume and logs. Validate Nginx before reloading any reverted configuration. Diagnose in isolation and repeat failed checks before retrying. Never assume stopping containers reverses migrations.
