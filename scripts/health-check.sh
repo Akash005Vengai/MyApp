@@ -65,3 +65,31 @@ PY
     fail 'HTTP does not redirect to the expected HTTPS URL.'
 
 printf 'LifeOS HTTP and HTTPS checks passed at %s.\n' "$https"
+
+if [[ ${1:-} == --public ]]; then
+    python3 - "$domain" <<'PY'
+import socket
+import sys
+
+# A working direct HTTPS connection on each address distinguishes a blocked
+# service from an unreachable address family or a proxy-only network.
+for family, kind, protocol, _, address in socket.getaddrinfo(sys.argv[1], 443, type=socket.SOCK_STREAM):
+    with socket.socket(family, kind, protocol) as probe:
+        probe.settimeout(5)
+        try:
+            probe.connect(address)
+        except OSError as error:
+            sys.exit(f"Direct connection to {address[0]} on 443 failed ({error}). Port check inconclusive.")
+    for port in (5432, 8090, 9090):
+        with socket.socket(family, kind, protocol) as probe:
+            probe.settimeout(4)
+            try:
+                probe.connect((address[0], port, *address[2:]))
+            except (ConnectionRefusedError, socket.timeout):
+                continue
+            except OSError as error:
+                sys.exit(f"Could not verify port {port} on {address[0]} ({error}).")
+            sys.exit(f"Unexpected direct connection to {address[0]} on port {port}.")
+print("Ports 5432, 8090 and 9090 did not accept connections from this network.")
+PY
+fi
