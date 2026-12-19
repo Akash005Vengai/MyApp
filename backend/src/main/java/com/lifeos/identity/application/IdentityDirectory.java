@@ -27,9 +27,11 @@ public class IdentityDirectory implements UserDetailsService {
     }
 
     private final JdbcClient database;
+    private final ModulePublisher modulePublisher;
 
-    public IdentityDirectory(JdbcClient database) {
+    public IdentityDirectory(JdbcClient database, ModulePublisher modulePublisher) {
         this.database = database;
+        this.modulePublisher = modulePublisher;
     }
 
     @Override
@@ -81,7 +83,8 @@ public class IdentityDirectory implements UserDetailsService {
                 .query((row, number) -> new Profile(row.getObject("id", UUID.class),
                         row.getString("display_name"), row.getObject("workspace_id", UUID.class),
                         row.getBoolean("can_invite"), row.getBoolean("can_manage_users"), row.getBoolean("can_manage_roles"),
-                        row.getBoolean("can_configure"), row.getBoolean("can_publish"), row.getBoolean("can_review_feedback"),
+                        row.getBoolean("can_configure"), row.getBoolean("can_publish") && modulePublisher.allows(identity),
+                        row.getBoolean("can_review_feedback"),
                         row.getBoolean("can_approve_releases")))
                 .optional()
                 .orElseThrow(() -> new AccessDeniedException("Account unavailable"));

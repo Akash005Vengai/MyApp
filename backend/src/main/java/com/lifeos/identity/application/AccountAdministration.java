@@ -160,7 +160,7 @@ public class AccountAdministration {
 
     public enum AccountStatus { ACTIVE, DISABLED }
 
-    public enum GlobalRole { SUPER_ADMIN, USER_MANAGEMENT_ADMIN, RELEASE_ADMIN }
+    public enum GlobalRole { SUPER_ADMIN, USER_MANAGEMENT_ADMIN, RELEASE_ADMIN, MODULE_DEVELOPER }
 
     public record AccountSummary(UUID id, String email, String displayName, String status, List<String> globalRoles) {}
 

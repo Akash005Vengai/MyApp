@@ -46,7 +46,8 @@ class FoundationIntegrationTest {
                     "LIFEOS_DATABASE_PASSWORD", postgres.getPassword(),
                     "LIFEOS_PORT", "0",
                     "LIFEOS_MANAGEMENT_PORT", "0",
-                    "LIFEOS_SECURE_COOKIE", "false"));
+                    "LIFEOS_SECURE_COOKIE", "false",
+                    "LIFEOS_MODULE_PUBLISHER_EMAIL", "admin@example.test"));
             try (var original = browser(); var retained = browser(); var outsider = browser()) {
                 String originalId;
                 try (var context = (ServletWebServerApplicationContext) application.run()) {
@@ -326,20 +327,38 @@ class FoundationIntegrationTest {
                     + "/modules";
             String records = root + "/reading_tracker/records";
             assertEquals(403, putJson(reader, port, module + "/draft", createDraft).statusCode());
-            assertEquals(200, putJson(admin, port, module + "/draft", createDraft).statusCode());
+            String developerRole = "/api/v1/admin/users/" + accountId(database, "invitee@example.test")
+                    + "/global-roles/MODULE_DEVELOPER";
+            assertEquals(204, putJson(admin, port, developerRole, "{}").statusCode());
+            login(other, port, "invitee", "fixture-password");
+            String developerProfile = get(other, port, "/api/v1/me").body();
+            assertTrue(developerProfile.matches("(?s).*\"canConfigureModules\"\\s*:\\s*true.*"));
+            assertTrue(developerProfile.matches("(?s).*\"canPublishModules\"\\s*:\\s*false.*"));
+            assertEquals(200, putJson(other, port, module + "/draft", createDraft).statusCode());
             assertFalse(get(reader, port, root).body().contains("reading_tracker"));
-            var initial = submitRelease(admin, port, module, "PUBLISH", 1, 0);
+            var initial = submitRelease(other, port, module, "PUBLISH", 1, 0);
             assertEquals(201, initial.statusCode());
             String release = field(initial.body(), "id");
             assertEquals(409, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
             assertEquals(403, releaseAction(reader, port, module, release, "review",
                     "{\"decision\":\"APPROVED\"}").statusCode());
-            assertEquals(403, releaseAction(admin, port, module, release, "review",
+            assertEquals(403, releaseAction(other, port, module, release, "review",
                     "{\"decision\":\"APPROVED\"}").statusCode());
-            approveRelease(reviewer, port, module, release);
+            approveRelease(admin, port, module, release);
+            assertEquals(403, releaseAction(other, port, module, release, "apply", "{}").statusCode());
+            assertEquals(403, releaseAction(reviewer, port, module, release, "apply", "{}").statusCode());
+            assertEquals(403, submitRelease(other, port, module, "ROLLBACK", 1, 0).statusCode());
+            String superAdminRole = "/api/v1/admin/users/" + accountId(database, "release-reviewer@example.test")
+                    + "/global-roles/SUPER_ADMIN";
+            assertEquals(204, putJson(admin, port, superAdminRole, "{}").statusCode());
+            login(reviewer, port, "release-reviewer", "fixture-review-password");
+            assertTrue(get(reviewer, port, "/api/v1/me").body().matches("(?s).*\"canPublishModules\"\\s*:\\s*false.*"));
+            assertEquals(403, releaseAction(reviewer, port, module, release, "apply", "{}").statusCode());
+            assertEquals(204, delete(admin, port, superAdminRole).statusCode());
+            login(reviewer, port, "release-reviewer", "fixture-review-password");
             assertEquals(200, putJson(admin, port, module + "/draft",
                     "{\"version\":1,\"revision\":0,\"definition\":" + configuration + "}").statusCode());
-            assertEquals(409, releaseAction(reviewer, port, module, release, "apply", "{}").statusCode());
+            assertEquals(409, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
             publishRelease(admin, reviewer, port, module, "PUBLISH", 1, 1);
             assertTrue(get(reader, port, root).body().contains("reading_tracker"));
 
@@ -379,9 +398,10 @@ class FoundationIntegrationTest {
             UUID appliedBatch = UUID.randomUUID();
             long revisionBeforeBatch = catalogRevision(database);
             assertEquals(403, applyReleaseBatch(reader, port, appliedBatch, notesRelease, firstRollback).statusCode());
-            assertEquals(200, applyReleaseBatch(reviewer, port, appliedBatch, notesRelease, firstRollback).statusCode());
+            assertEquals(403, applyReleaseBatch(reviewer, port, appliedBatch, notesRelease, firstRollback).statusCode());
+            assertEquals(200, applyReleaseBatch(admin, port, appliedBatch, notesRelease, firstRollback).statusCode());
             assertEquals(revisionBeforeBatch + 1, catalogRevision(database));
-            assertEquals(200, applyReleaseBatch(reviewer, port, appliedBatch, firstRollback, notesRelease).statusCode());
+            assertEquals(200, applyReleaseBatch(admin, port, appliedBatch, firstRollback, notesRelease).statusCode());
             assertEquals(revisionBeforeBatch + 1, catalogRevision(database));
             assertEquals(2, database.queryForObject(
                     "SELECT count(*) FROM lifeos.module_releases WHERE batch_id = ?", Integer.class, appliedBatch));
@@ -409,15 +429,15 @@ class FoundationIntegrationTest {
             String valid = approvedRelease(admin, reviewer, port, articles, "PUBLISH", 1, 0);
             UUID failedBatch = UUID.randomUUID();
             long revisionBeforeFailure = catalogRevision(database);
-            assertEquals(422, applyReleaseBatch(reviewer, port, failedBatch, valid, rollback).statusCode());
+            assertEquals(422, applyReleaseBatch(admin, port, failedBatch, valid, rollback).statusCode());
             assertEquals(revisionBeforeFailure, catalogRevision(database));
             assertFalse(get(reader, port, root).body().contains("reading_articles"));
             assertEquals("APPROVED", database.queryForObject(
                     "SELECT state FROM lifeos.module_releases WHERE id = ?", String.class, UUID.fromString(valid)));
             assertEquals(0, database.queryForObject(
                     "SELECT count(*) FROM lifeos.module_release_batches WHERE id = ?", Integer.class, failedBatch));
-            assertEquals(409, applyReleaseBatch(reviewer, port, appliedBatch, valid, rollback).statusCode());
-            assertEquals(422, releaseAction(reviewer, port, module, rollback, "apply", "{}").statusCode());
+            assertEquals(409, applyReleaseBatch(admin, port, appliedBatch, valid, rollback).statusCode());
+            assertEquals(422, releaseAction(admin, port, module, rollback, "apply", "{}").statusCode());
             assertEquals(2, database.queryForObject("""
                     SELECT count(*) FROM lifeos.module_versions v JOIN lifeos.modules m ON m.id = v.module_id
                     WHERE m.module_key = 'reading_tracker' AND v.published_at IS NOT NULL
@@ -437,20 +457,20 @@ class FoundationIntegrationTest {
         publishRelease(admin, reviewer, port, sources, "PUBLISH", 1, 0);
         assertEquals(200, putJson(admin, port, sources + "/draft", withDependency(base, "notes")).statusCode());
         String dependent = approvedRelease(admin, reviewer, port, sources, "PUBLISH", 2, 0);
-        var missing = releaseAction(reviewer, port, sources, dependent, "apply", "{}");
+        var missing = releaseAction(admin, port, sources, dependent, "apply", "{}");
         assertEquals(422, missing.statusCode());
         assertTrue(missing.body().contains("reading_notes.notes"));
 
         assertEquals(200, putJson(admin, port, notes + "/draft", "{\"definition\":" + additive + "}").statusCode());
         String dependency = approvedRelease(admin, reviewer, port, notes, "PUBLISH", 2, 0);
-        assertEquals(200, applyReleaseBatch(reviewer, port, UUID.randomUUID(), dependent, dependency).statusCode());
+        assertEquals(200, applyReleaseBatch(admin, port, UUID.randomUUID(), dependent, dependency).statusCode());
 
         String notesRollback = approvedRelease(admin, reviewer, port, notes, "ROLLBACK", 1, 0);
-        assertEquals(422, releaseAction(reviewer, port, notes, notesRollback, "apply", "{}").statusCode());
+        assertEquals(422, releaseAction(admin, port, notes, notesRollback, "apply", "{}").statusCode());
         assertEquals(2, database.queryForObject(
                 "SELECT active_version FROM lifeos.modules WHERE module_key = 'reading_notes'", Integer.class));
         String sourcesRollback = approvedRelease(admin, reviewer, port, sources, "ROLLBACK", 1, 0);
-        assertEquals(200, applyReleaseBatch(reviewer, port, UUID.randomUUID(), notesRollback, sourcesRollback).statusCode());
+        assertEquals(200, applyReleaseBatch(admin, port, UUID.randomUUID(), notesRollback, sourcesRollback).statusCode());
         assertEquals(2, database.queryForObject("""
                 SELECT count(*) FROM lifeos.modules
                 WHERE module_key IN ('reading_notes', 'reading_sources') AND active_version = 1
@@ -498,7 +518,7 @@ class FoundationIntegrationTest {
         assertTrue(get(reader, port, relationship + "related").body().contains(secondTarget));
 
         String rollback = approvedRelease(admin, reviewer, port, sourceModule, "ROLLBACK", 1, 0);
-        assertEquals(422, releaseAction(reviewer, port, sourceModule, rollback, "apply", "{}").statusCode());
+        assertEquals(422, releaseAction(admin, port, sourceModule, rollback, "apply", "{}").statusCode());
         assertEquals(204, post(reader, port, targets + "/" + firstTarget + "/archive", "application/json",
                 "{\"revision\":0}", csrf(reader, port)).statusCode());
         assertEquals("[]", get(reader, port, relationship + "primary").body());
@@ -506,7 +526,7 @@ class FoundationIntegrationTest {
         assertEquals(204, putJson(reader, port, relationship + "primary/" + secondTarget, "{}").statusCode());
         assertEquals(204, delete(reader, port, relationship + "primary/" + secondTarget).statusCode());
         assertEquals(204, delete(reader, port, relationship + "related/" + secondTarget).statusCode());
-        assertEquals(200, releaseAction(reviewer, port, sourceModule, rollback, "apply", "{}").statusCode());
+        assertEquals(200, releaseAction(admin, port, sourceModule, rollback, "apply", "{}").statusCode());
         assertEquals(200, get(reader, port, targets + "/" + secondTarget).statusCode());
     }
 
@@ -571,7 +591,7 @@ class FoundationIntegrationTest {
                 """);
         assertEquals(200, putJson(admin, port, module + "/draft", extraRequired).statusCode());
         String release = approvedRelease(admin, reviewer, port, module, "PUBLISH", 2, 0);
-        assertEquals(422, releaseAction(reviewer, port, module, release, "apply", "{}").statusCode());
+        assertEquals(422, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
     }
 
     private String createFamilyNode(HttpClient user, int port, String path, String target) throws Exception {
@@ -630,7 +650,7 @@ class FoundationIntegrationTest {
     private void publishRelease(HttpClient author, HttpClient reviewer, int port, String module, String kind,
                                 int version, long revision) throws Exception {
         String release = approvedRelease(author, reviewer, port, module, kind, version, revision);
-        assertEquals(200, releaseAction(reviewer, port, module, release, "apply", "{}").statusCode());
+        assertEquals(200, releaseAction(author, port, module, release, "apply", "{}").statusCode());
     }
 
     private String approvedRelease(HttpClient author, HttpClient reviewer, int port, String module, String kind,

@@ -12,8 +12,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.lifeos.audit.application.AuditLog;
+import com.lifeos.identity.application.ModulePublisher;
 import com.lifeos.identity.application.SessionIdentity;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,14 +28,17 @@ public class ModuleReleases {
     private final ModuleCatalog catalog;
     private final JsonMapper json;
     private final AuditLog audit;
+    private final ModulePublisher modulePublisher;
     private final boolean allowSoloApproval;
 
     public ModuleReleases(JdbcClient database, ModuleCatalog catalog, JsonMapper json, AuditLog audit,
+                         ModulePublisher modulePublisher,
                          @Value("${lifeos.releases.allow-solo-approval:false}") boolean allowSoloApproval) {
         this.database = database;
         this.catalog = catalog;
         this.json = json;
         this.audit = audit;
+        this.modulePublisher = modulePublisher;
         this.allowSoloApproval = allowSoloApproval;
     }
 
@@ -53,7 +58,7 @@ public class ModuleReleases {
 
     @Transactional
     public Release submit(SessionIdentity identity, String key, Kind kind, int version, long revision) {
-        UUID actor = catalog.administrator(identity, kind == Kind.PUBLISH ? "module.configure" : "module.publish");
+        UUID actor = kind == Kind.PUBLISH ? catalog.administrator(identity, "module.configure") : publisher(identity);
         catalog.lockCatalog(true);
         var module = catalog.module(key).orElseThrow(ModuleCatalog.Unavailable::new);
         var candidate = candidate(module, kind, version, revision);
@@ -82,7 +87,7 @@ public class ModuleReleases {
         if (release.state() != State.IN_REVIEW) throw new ModuleCatalog.Conflict();
         boolean solo = isContributor(release, actor);
         if (solo && !allowSoloApproval) {
-            throw new org.springframework.security.access.AccessDeniedException("Release reviewer must be independent");
+            throw new AccessDeniedException("Release reviewer must be independent");
         }
         if (decision == Decision.APPROVED) requireCurrent(module, release);
         var updated = database.sql("""
@@ -97,7 +102,7 @@ public class ModuleReleases {
 
     @Transactional
     public Release apply(SessionIdentity identity, String key, UUID id) {
-        UUID actor = catalog.administrator(identity, "module.publish");
+        UUID actor = publisher(identity);
         catalog.lockCatalog(true);
         var module = catalog.module(key).orElseThrow(ModuleCatalog.Unavailable::new);
         Release release = release(module.id(), id);
@@ -110,7 +115,7 @@ public class ModuleReleases {
 
     @Transactional
     public Batch applyBatch(SessionIdentity identity, UUID batchId, List<UUID> ids) {
-        UUID actor = catalog.administrator(identity, "module.publish");
+        UUID actor = publisher(identity);
         if (batchId == null || ids == null || ids.size() < 2 || ids.size() > 20 || ids.stream().anyMatch(Objects::isNull)
                 || new HashSet<>(ids).size() != ids.size()) {
             throw new InvalidDefinition("Select between 2 and 20 distinct releases");
@@ -170,6 +175,14 @@ public class ModuleReleases {
         for (var active : catalog.published()) proposed.put(active.key(), active.definition());
         proposed.putAll(changes);
         ModuleDependencies.validate(proposed);
+    }
+
+    private UUID publisher(SessionIdentity identity) {
+        UUID actor = catalog.administrator(identity, "module.publish");
+        if (!modulePublisher.allows(identity)) {
+            throw new AccessDeniedException("Module publication is restricted to the designated Super Admin");
+        }
+        return actor;
     }
 
     private ModuleDefinition checkApplicable(String key, ModuleCatalog.Module module, Release release) {

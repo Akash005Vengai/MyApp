@@ -6,7 +6,8 @@ import {
 
 const roles: Record<GlobalRole, string> = {
   SUPER_ADMIN: 'Super Admin',
-  RELEASE_ADMIN: 'Release Admin',
+  RELEASE_ADMIN: 'Release Reviewer',
+  MODULE_DEVELOPER: 'Module Developer',
   USER_MANAGEMENT_ADMIN: 'User Management Admin',
 };
 

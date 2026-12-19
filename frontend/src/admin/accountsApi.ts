@@ -1,7 +1,7 @@
 import { mutate, request, requireStatus } from '../api';
 
 export type ManagedStatus = 'ACTIVE' | 'DISABLED';
-export type GlobalRole = 'SUPER_ADMIN' | 'USER_MANAGEMENT_ADMIN' | 'RELEASE_ADMIN';
+export type GlobalRole = 'SUPER_ADMIN' | 'USER_MANAGEMENT_ADMIN' | 'RELEASE_ADMIN' | 'MODULE_DEVELOPER';
 
 export interface Account {
   id: string;
