@@ -50,7 +50,7 @@ class FoundationIntegrationTest {
                     "LIFEOS_MODULE_PUBLISHER_EMAIL", "admin@example.test"));
             try (var original = browser(); var retained = browser(); var outsider = browser()) {
                 String originalId;
-                try (var context = (ServletWebServerApplicationContext) application.run()) {
+                try (var context = (ServletWebServerApplicationContext) application.run("--spring.flyway.target=14")) {
                     var database = new JdbcTemplate(context.getBean(DataSource.class));
                     assertEquals(0L, database.queryForObject(
                             "SELECT row_version FROM lifeos.configuration_catalog WHERE id = 1", Long.class));
@@ -61,6 +61,7 @@ class FoundationIntegrationTest {
                     assertEquals(1, database.queryForObject(
                             "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '2' AND success",
                             Integer.class));
+                    assertEquals(1, releaseReviewerPublishGrants(database));
                     verifyWorkspaceConstraints(database);
                     verifyInvitationRedemption(database, context.getBean(InvitationRedemption.class));
 
@@ -90,6 +91,10 @@ class FoundationIntegrationTest {
                     assertEquals(401, get(original, port, "/api/v1/me").statusCode());
                     assertEquals(200, get(retained, port, "/api/v1/me").statusCode());
                     var database = new JdbcTemplate(context.getBean(DataSource.class));
+                    assertEquals(1, database.queryForObject(
+                            "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '15' AND success",
+                            Integer.class));
+                    assertEquals(0, releaseReviewerPublishGrants(database));
                     verifyWorkspaceAccess(port, retained, outsider, database);
                     verifyWorkspaceManagement(port, retained, outsider, database);
                     verifyRecovery(port, retained, outsider, database);
@@ -99,6 +104,15 @@ class FoundationIntegrationTest {
                 }
             }
         }
+    }
+
+    private int releaseReviewerPublishGrants(JdbcTemplate database) {
+        return database.queryForObject("""
+                SELECT count(*) FROM lifeos.role_permissions rp
+                JOIN lifeos.roles r ON r.id = rp.role_id
+                JOIN lifeos.permissions p ON p.id = rp.permission_id
+                WHERE r.code = 'RELEASE_ADMIN' AND p.code = 'module.publish'
+                """, Integer.class);
     }
 
     private void verifyWorkspaceAccess(int port, HttpClient admin, HttpClient reader, JdbcTemplate database)
