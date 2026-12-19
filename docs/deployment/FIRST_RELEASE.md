@@ -59,7 +59,7 @@ Preflight passed for the local release tag `147d918`, which combines the tested 
 - [x] With deployment authorization, run ./scripts/deploy.sh --apply and ./scripts/health-check.sh. Verify container health and review startup logs for migration errors.
 - [x] Confirm first admin creation, service health and host network bindings. Check existing sites still work.
 - [x] Confirm the operator can sign in to the first admin account.
-- [ ] Confirm private password storage and obtain approval to retire the bootstrap secret. Clear both bootstrap settings and verify they are empty in the running backend. Removing the file contents alone does not rotate the account password.
+- [x] Confirm private password storage and obtain approval to retire the bootstrap secret. Clear both bootstrap settings and verify they are empty in the running backend.
 - [ ] From an external network verify HTTPS, redirect, blocked management paths and no direct public database or backend ports.
 - [ ] Verify Reading Tracker save and reload from a signed-in external browser.
 - [x] Monitor errors, restarts, disk and backup completion through the first backup cycle. Record the public URL and results before declaring the release verified.
@@ -70,6 +70,8 @@ On 2026-12-19 the operator confirmed successful sign-in. The first automatic bac
 
 Run `./scripts/health-check.sh --public akash-app.duckdns.org` from a separate network with Bash, curl and Python 3. This mode checks the public web routes without Docker or production secrets. Check the direct TCP ports separately from that network. The VPS passed both modes. Independent external network checks remain pending.
 
-The active admin still uses the initial password and the backend still has bootstrap configured. Reading Tracker has no production definition. Use the [Reading Tracker example](../../packages/configuration-schemas/examples/reading-tracker.json) in Module Studio and have an independent reviewer approve the release before publishing. Only one account currently has approval rights.
+On 2026-12-19 the operator approved retiring bootstrap after signing in. Only the backend was recreated, using the same `147d918` image. Both bootstrap settings were empty in the running service. After health checks passed, the bootstrap password file was emptied and verified at zero bytes on the host and in the container. Compose still requires the empty file. The active admin's credential timestamp and authentication version stayed unchanged. Production preflight and HTTP and HTTPS checks passed again after cleanup.
+
+Reading Tracker has no production definition. Use the [Reading Tracker example](../../packages/configuration-schemas/examples/reading-tracker.json) in Module Studio and have an independent reviewer approve the release before publishing. Only one account currently has approval rights.
 
 If startup or smoke checks fail, confirm gateway and backend stopped. For later failures, obtain operator approval to withdraw the new route and stop those services. Preserve the database volume and logs. Validate Nginx before reloading any reverted configuration. Diagnose in isolation and repeat failed checks before retrying. Never assume stopping containers reverses migrations.
