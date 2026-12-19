@@ -13,6 +13,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Check tracked files for whitespace errors
+        run: git diff-tree --check "$(git hash-object -t tree /dev/null)" HEAD
+      - name: Validate the development Compose file
+        env:
+          LIFEOS_DATABASE_PASSWORD: ci-validation-only
+        run: docker compose -f compose.dev.yaml config --quiet
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

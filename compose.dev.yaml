@@ -1,0 +1,21 @@
+name: lifeos-dev
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: lifeos_dev
+      POSTGRES_USER: lifeos_dev
+      POSTGRES_PASSWORD: ${LIFEOS_DATABASE_PASSWORD:?Set a local development database password}
+    ports:
+      - "127.0.0.1:${LIFEOS_DEV_DATABASE_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lifeos_dev", "-d", "lifeos_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
