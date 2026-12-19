@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**Phase 1 closeout.** F01 development Compose started successfully. F02 local checks passed from a clean export with 11 backend, 3 frontend and 19 Chromium tests. The hosted workflow run needs an approved branch push. The patched PostgreSQL candidate passed its high and critical vulnerability scan and the synthetic restore rehearsal through schema 15. Production still needs an approved cutover. [Candidate and cutover details](docs/deployment/FIRST_RELEASE.md#patched-postgresql-candidate).
+
 Each row depends on the earlier foundation it consumes. All items after Phase 0 await approval. First deliver the Reading Tracker vertical slice as one acceptance milestone across Phases 2–5, pulling a minimal private feedback increment forward from Phase 9.
 
 | Phase / work item | Deliverables | Acceptance gate |

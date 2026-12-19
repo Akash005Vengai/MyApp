@@ -28,6 +28,23 @@ Debian lists the scanned Trixie libxml2 package as vulnerable and classifies the
 
 The Phase 1 follow-up matched the running `147d918` gateway, backend and database image IDs to the scan reports. Production smoke checks passed and a fresh npm audit returned zero findings. Application build and test inputs are unchanged from the verified `3d42f4a` export. GitHub reported no push or pull-request workflow runs for `147d918`.
 
+### Patched PostgreSQL candidate
+
+Build the candidate from the repository root. The [Dockerfile](../../infrastructure/docker/postgres.Dockerfile) pins PostgreSQL 18.7 Alpine, upgrades the BusyBox packages and rebuilds the upstream `gosu` release with Go 1.27.5. Scan the exact image before rehearsal or deployment.
+
+```bash
+docker build --platform linux/amd64 -f infrastructure/docker/postgres.Dockerfile \
+    -t lifeos-postgres:phase1-candidate infrastructure/docker
+trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+    lifeos-postgres:phase1-candidate
+```
+
+Trivy 0.77.0 reported zero high or critical findings in the candidate, including the Alpine packages and `gosu`. The scanned Linux amd64 image was `sha256:40a7fac9f7979c418f4e45d79a8782a6a1fd07674c6873e72a7c9801378f0dd6`. The same scan found zero high or critical findings on the `3cb0ccd` backend and gateway.
+
+On 2026-12-19 the exact scanned candidate restored the synthetic Debian archive into a fresh, isolated volume. The `3cb0ccd` backend upgraded the schema from 14 to 15. API checks verified Reading Tracker record access, workspace isolation and private feedback visibility. Chromium signed in and reopened the restored book. Restore and verification took 137 seconds, including service startup. The disposable containers and volume were removed.
+
+The production database still uses the Debian image. A production cutover requires operator approval and a maintenance window. Pause application writes, verify a fresh logical backup and restore into a new volume with the tested Alpine image. Keep the original Debian volume available for rollback during the maintenance window. Check restored migrations, record and feedback permissions, service health and the backup job before reopening writes. After writes resume, a rollback requires a fresh logical copy from Alpine to preserve changes made since cutover.
+
 ## 2. Rehearse in isolation
 
 - [x] Build production images and start a separate Compose project with disposable secrets and synthetic data. Verify Flyway on fresh PostgreSQL and restart persistence.
