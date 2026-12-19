@@ -68,7 +68,7 @@ function App() {
           <h1 className="text-3xl font-semibold tracking-tight">LifeOS</h1>
           <p className="max-w-64 text-lg leading-relaxed">{admin ? 'Admin Studio' : 'Your private workspace.'}</p>
         </header>
-        <section className="p-7 sm:p-10" aria-label="Account">
+        <section className="min-w-0 p-7 sm:p-10" aria-label="Account">
           <IdentityPanel portal={portal} />
           <ServiceStatus />
         </section>

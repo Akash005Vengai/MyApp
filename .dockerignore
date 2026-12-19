@@ -7,6 +7,10 @@
 !frontend/vite.config.mjs
 !frontend/src/
 !frontend/src/**
+!packages/
+!packages/configuration-schemas/
+!packages/configuration-schemas/examples/
+!packages/configuration-schemas/examples/reading-tracker.json
 !infrastructure/
 !infrastructure/docker/
 !infrastructure/docker/gateway.Dockerfile

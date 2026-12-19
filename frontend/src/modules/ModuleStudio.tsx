@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react';
+import trackerTemplate from '../../../packages/configuration-schemas/examples/reading-tracker.json';
 import { ApiError } from '../api';
 import { fieldTypes, getDraft, listModules, relationshipCardinalities, saveDraft, type Definition, type Entry, type Field, type FieldType, type Module, type ModuleDependency, type Relationship } from './api';
 import { readValues, RecordFields } from './RecordFields';
 import { RecordTable } from './RecordTable';
-import { submitRelease } from './releasesApi';
+import { listReleases, submitRelease } from './releasesApi';
 
+const trackerKey = 'reading_tracker';
+const readingTracker = trackerTemplate as Definition;
 const empty: Definition = { name: '', fields: [], form: [], columns: [] };
 const fieldTypesLabels: Record<FieldType, string> = {
   TEXT: 'Text', DATE: 'Date', INTEGER: 'Whole number', SINGLE_SELECT: 'Select',
@@ -24,6 +27,19 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
   const [sample, setSample] = useState<Entry | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const usingTemplate = !loadedKey && preview !== null;
+
+  async function previewTracker() {
+    try {
+      await listReleases(trackerKey);
+      setKey(trackerKey);
+      setNotice('Reading Tracker already exists. Open the module to edit it or load reading_tracker in Releases.');
+    } catch (cause) {
+      if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
+      setPreview(readingTracker);
+      setSample(null);
+    }
+  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -99,12 +115,17 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
 
   return <section className="mt-8" aria-labelledby="module-studio-heading">
     <h3 id="module-studio-heading" className="text-lg font-semibold">Module Studio</h3>
-    <form className="identity-form mt-3" onSubmit={load}>
+    {!loadedKey && !preview && <div className="mt-3 border-b pb-4">
+      <p className="mb-3 text-sm">Start with a book list that tracks titles, reading status, pages and finish dates.</p>
+      <button type="button" className="button-secondary" disabled={busy}
+        onClick={() => void run(previewTracker)}>Preview Reading Tracker</button>
+    </div>}
+    {!usingTemplate && <form className="identity-form mt-3" onSubmit={load}>
       <label htmlFor="module-key">Module key</label>
       <input id="module-key" value={key} required maxLength={60} pattern="[a-z][a-z0-9_]{0,59}"
         onChange={(event) => setKey(event.currentTarget.value)} disabled={busy} />
       <button className="button-secondary" disabled={busy}>Open module or start draft</button>
-    </form>
+    </form>}
     {loadedKey && <form className="identity-form mt-4 border-t pt-3" onSubmit={(event) => {
       event.preventDefault();
       void run(async () => {
@@ -221,6 +242,7 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
     </form>}
     {preview && <div className="mt-4 rounded-xl border p-3">
       <h4 className="font-medium">Preview · {preview.name}</h4>
+      {usingTemplate && <p className="mt-1 text-sm">Try a sample book. It stays in this preview when you save the draft.</p>}
       <form className="identity-form mt-2" onSubmit={(event) => {
         event.preventDefault();
         try {
@@ -233,6 +255,35 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         <button className="button-secondary">Preview table row</button>
       </form>
       <RecordTable definition={preview} rows={sample ? [sample] : []} />
+    </div>}
+    {usingTemplate && <div className="mt-4 flex flex-wrap gap-2">
+      {!draft ? <button type="button" className="button-primary" disabled={busy}
+        onClick={() => void run(async () => {
+          const saved = await saveDraft(trackerKey, readingTracker, null);
+          if (saved.version !== 1 || saved.revision !== 0) {
+            setPreview(null);
+            setKey(trackerKey);
+            setNotice('The module changed. Open the saved draft to check it before submitting.');
+            return;
+          }
+          setDraft(saved);
+          setNotice('Draft saved. An independent reviewer must approve it before publication.');
+        })}>Save as draft</button>
+        : <button type="button" className="button-primary" disabled={busy}
+          onClick={() => void run(async () => {
+            await submitRelease(trackerKey, 'PUBLISH', draft);
+            setPreview(null);
+            setDraft(null);
+            setKey(trackerKey);
+            setNotice('Draft submitted. Ask your reviewer to load reading_tracker in Releases.');
+          })}>Submit for review</button>}
+      <button type="button" className="button-secondary" disabled={busy} onClick={() => {
+        if (draft) setKey(trackerKey);
+        setPreview(null);
+        setDraft(null);
+        setError('');
+        setNotice(draft ? 'Draft saved. Open the module to edit it.' : '');
+      }}>{draft ? 'Close preview' : 'Cancel'}</button>
     </div>}
     {error && <p className="form-error mt-3" role="alert">{error}</p>}
     {notice && <p className="mt-3" aria-live="polite">{notice}</p>}

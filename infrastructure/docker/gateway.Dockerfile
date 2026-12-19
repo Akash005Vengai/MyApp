@@ -3,6 +3,7 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.mjs ./
+COPY packages/configuration-schemas/examples/reading-tracker.json /packages/configuration-schemas/examples/
 COPY frontend/src src
 RUN npm run build
 

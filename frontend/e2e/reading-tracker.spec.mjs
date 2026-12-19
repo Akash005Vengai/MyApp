@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import readingTracker from '../../packages/configuration-schemas/examples/reading-tracker.json' with { type: 'json' };
 
 const profile = { id: 'reader', displayName: 'Reader', personalWorkspaceId: 'home', canInvite: false };
 const modules = '/api/v1/workspaces/home/modules';
@@ -10,6 +11,78 @@ async function setup(page, extra = {}) {
     json: { headerName: 'X-CSRF-TOKEN', token: 'fixture-csrf' },
   }));
 }
+
+test('Reading Tracker preview saves only the template and submits the saved draft for independent review', async ({ page }) => {
+  await setup(page, { canConfigureModules: true });
+  const writes = [];
+  const path = '/api/v1/admin/modules/reading_tracker';
+  await page.route('**' + path + '/**', (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ status: 404 });
+    writes.push([request.method(), new URL(request.url()).pathname, request.postDataJSON()]);
+    if (request.method() === 'PUT') {
+      return route.fulfill({ json: { id: 'tracker', key: 'reading_tracker', version: 1, revision: 0, definition: readingTracker } });
+    }
+    return route.fulfill({ status: 201, json: { state: 'IN_REVIEW' } });
+  });
+  await page.goto('/admin');
+  const studio = page.getByRole('region', { name: 'Module Studio' });
+  await studio.getByRole('button', { name: 'Preview Reading Tracker' }).click();
+  await studio.getByLabel('Title', { exact: true }).fill('Sample book');
+  await studio.getByLabel('Reading status').selectOption('Reading');
+  await studio.getByRole('button', { name: 'Preview table row' }).click();
+  await expect(studio.getByRole('cell', { name: 'Sample book' })).toBeVisible();
+  expect(writes).toEqual([]);
+  await studio.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(studio.getByText(/independent reviewer/)).toBeVisible();
+  await studio.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(studio.getByText(/Ask your reviewer/)).toBeVisible();
+  expect(writes).toEqual([
+    ['PUT', path + '/draft', { definition: readingTracker }],
+    ['POST', path + '/releases', { kind: 'PUBLISH', version: 1, revision: 0 }],
+  ]);
+});
+
+test('Reading Tracker starter protects existing modules and fails closed on lookup errors', async ({ page }) => {
+  await setup(page, { canConfigureModules: true });
+  const loader = '**/api/v1/admin/modules/reading_tracker/releases';
+  await page.route(loader, (route) => route.fulfill({ status: 503 }));
+  await page.goto('/admin');
+  const preview = page.getByRole('button', { name: 'Preview Reading Tracker' });
+  await preview.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save as draft' })).toHaveCount(0);
+  await page.route(loader, (route) => route.fulfill({ json: { activeVersion: null, releases: [] } }));
+  await preview.click();
+  await expect(page.getByText(/Reading Tracker already exists/)).toBeVisible();
+  await expect(page.getByLabel('Module key', { exact: true })).toHaveValue('reading_tracker');
+  await expect(page.getByRole('button', { name: 'Save as draft' })).toHaveCount(0);
+});
+
+test('a narrow-screen template preview can be cancelled and a conflicting save never submits', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await setup(page, { canConfigureModules: true });
+  const writes = [];
+  await page.route('**/api/v1/admin/modules/reading_tracker/**', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 404 });
+    writes.push(route.request().method());
+    return route.fulfill({ status: 409 });
+  });
+  await page.goto('/admin');
+  const studio = page.getByRole('region', { name: 'Module Studio' });
+  const preview = studio.getByRole('button', { name: 'Preview Reading Tracker' });
+  await preview.press('Enter');
+  await studio.getByLabel('Title', { exact: true }).fill('Temporary');
+  expect(await studio.evaluate((element) => element.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+  await studio.getByRole('button', { name: 'Cancel' }).click();
+  expect(writes).toEqual([]);
+  await preview.click();
+  await expect(studio.getByLabel('Title', { exact: true })).toHaveValue('');
+  await studio.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(studio.getByRole('alert')).toContainText('draft changed');
+  await expect(studio.getByRole('button', { name: 'Submit for review' })).toHaveCount(0);
+  expect(writes).toEqual(['PUT']);
+});
 
 test('admin configures and previews a module and the user form follows the published definition', async ({ page }) => {
   await setup(page, { canConfigureModules: true, canPublishModules: true, canApproveReleases: true });
