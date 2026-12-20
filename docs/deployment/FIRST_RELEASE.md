@@ -45,6 +45,25 @@ On 2026-12-19 the exact scanned candidate restored the synthetic Debian archive 
 
 The production database still uses the Debian image. A production cutover requires operator approval and a maintenance window. Pause application writes, verify a fresh logical backup and restore into a new volume with the tested Alpine image. Keep the original Debian volume available for rollback during the maintenance window. Check restored migrations, record and feedback permissions, service health and the backup job before reopening writes. After writes resume, a rollback requires a fresh logical copy from Alpine to preserve changes made since cutover.
 
+### Upgrade to configurable roles and schema 16
+
+Rehearse the image set with a synthetic copy of schema 15. Record the exact backend, gateway and PostgreSQL image IDs and scan results. Use the same image IDs for the cutover. Confirm that the operator has approved the downtime and that verified off-host recovery is available.
+
+The 2026-12-20 candidate uses the following local image IDs. Trivy reported zero high or critical findings against the cached vulnerability database dated 2026-12-18 UTC. The Alpine scanner warned that its EOL metadata lacked the PostgreSQL candidate's Alpine 3.25 release.
+
+| Image | ID |
+|---|---|
+| `lifeos-backend:9f87663` | `sha256:a83419a18e78318d3c4ebf5bde8b08276847b7fe1292d0aa8517214fbe380578` |
+| `lifeos-gateway:9f87663` | `sha256:20c914b7c9c4edcb9cb70e8c7f9cb6d8696f47094735fb378f76cf1c7dcbd3a9` |
+| `lifeos-postgres:phase1-candidate` | `sha256:40a7fac9f7979c418f4e45d79a8782a6a1fd07674c6873e72a7c9801378f0dd6` |
+
+1. Save a protected copy of the production environment and record the running image IDs, original PostgreSQL volume and current schema. Prepare a separate staging environment with the production secrets, bootstrap disabled, the verified application tag in `LIFEOS_IMAGE_TAG`, the patched `LIFEOS_POSTGRES_IMAGE` and a new, empty `LIFEOS_POSTGRES_VOLUME`. Set `LIFEOS_INGRESS_DIRECTORY` to a second private directory with the required ownership and permissions. The live Nginx vhost continues to point at the original socket directory. Validate the staged environment with `LIFEOS_PRODUCTION_ENV=STAGE_ENV ./scripts/deploy.sh --check`.
+2. Stop the live gateway and backend to drain writes. With the original PostgreSQL container still running, take a fresh backup using the original environment and `scripts/backup.sh`. Verify the companion checksum and retain both files. Stop the original database container. Keep its volume and the old environment.
+3. Use `docker compose -p lifeos-prod --env-file STAGE_ENV -f compose.yaml up -d --no-build --pull never --wait postgres` to initialize the new volume. Use that same Compose configuration with `exec -T postgres pg_restore --exit-on-error -U lifeos -d lifeos` and stream in the verified archive. Start the backend and gateway with the staging configuration. Confirm their image IDs, schema 16, health, scoped access and backup operation through the private socket. Keep public traffic on the old socket until validation passes.
+4. Before opening public traffic, rollback is available by stopping the staged services and starting the original configuration and volume with `--no-build --pull never --wait`. If validation passes, set the candidate environment's ingress directory back to the live path, install the new environment and recreate the gateway with the approved configuration. Run the HTTPS and container health checks, verify backup scheduling and record the new image IDs and volume.
+
+After the new socket starts accepting production writes, the old volume represents the pre-cutover snapshot. A recovery plan at that point must preserve new records, role definitions and assignments before reverting database or application versions.
+
 ## 2. Rehearse in isolation
 
 - [x] Build production images and start a separate Compose project with disposable secrets and synthetic data. Verify Flyway on fresh PostgreSQL and restart persistence.

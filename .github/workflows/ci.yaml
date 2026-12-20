@@ -19,6 +19,16 @@ jobs:
         env:
           LIFEOS_DATABASE_PASSWORD: ci-validation-only
         run: docker compose -f compose.dev.yaml config --quiet
+      - name: Verify production database volume selection
+        env:
+          LIFEOS_IMAGE_TAG: ci-validation
+        run: |
+          compose=(docker compose --env-file .env.production.example -p lifeos-prod)
+          "${compose[@]}" config --format json |
+            jq -e '.services.postgres.image == "postgres:18.7" and .volumes["postgres-data"].name == "lifeos-prod_postgres-data"'
+          LIFEOS_POSTGRES_IMAGE=lifeos-postgres:ci-validation LIFEOS_POSTGRES_VOLUME=lifeos-prod_ci-restore \
+            "${compose[@]}" config --format json |
+            jq -e '.services.postgres.image == "lifeos-postgres:ci-validation" and .volumes["postgres-data"].name == "lifeos-prod_ci-restore"'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

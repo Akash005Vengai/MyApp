@@ -8,7 +8,13 @@ require_deployment_environment
 ingress=$(setting LIFEOS_INGRESS_DIRECTORY)
 gid=$(setting LIFEOS_NGINX_GID)
 tag=$(setting LIFEOS_IMAGE_TAG)
+postgres_image=$(setting LIFEOS_POSTGRES_IMAGE)
+postgres_volume=$(setting LIFEOS_POSTGRES_VOLUME)
 [[ $tag =~ ^[a-z0-9][a-z0-9_.-]{0,63}$ && $tag != latest ]] || fail 'Set a versioned LIFEOS_IMAGE_TAG.'
+if [[ -n $postgres_image && $postgres_image != postgres:18.7 ]]; then
+    [[ -n $postgres_volume && $postgres_volume != lifeos-prod_postgres-data ]] ||
+        fail 'A different PostgreSQL image requires an explicit restore volume separate from the original.'
+fi
 [[ $gid =~ ^[0-9]+$ && $gid != 0 ]] || fail 'Set the host Nginx worker group ID.'
 valid_path "$ingress" && [[ ${#ingress} -le 85 && -d $ingress ]] || fail 'Prepare the private ingress directory.'
 case $(stat -c '%u:%g:%a' -- "$ingress") in

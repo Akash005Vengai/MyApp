@@ -1,5 +1,15 @@
 # Project status
 
+## Phase 1–2 production candidate — 2026-12-20
+
+Built the backend and gateway images from `9f87663`. Trivy reported zero high or critical findings across the exact application images and the patched PostgreSQL candidate using cached vulnerability data dated 2026-12-18 UTC. The scanner warned that its EOL metadata lacked Alpine 3.25. A local scan of the outgoing history reported zero secret findings. The [cutover runbook](docs/deployment/FIRST_RELEASE.md#upgrade-to-configurable-roles-and-schema-16) records the image IDs.
+
+On isolated Compose projects, a checksum-verified synthetic Debian PostgreSQL backup restored to a new volume on the scanned Alpine image. Flyway upgraded schema 15 to 16. Account, role-assignment and record counts matched. Nginx validation, the absence of published ports, record and feedback isolation, Chromium sign-in, record reload, custom role creation and assignment, session revocation and a new backup passed in 100 seconds. Rollback restarted the original schema 15 stack and passed API checks in 59 seconds. A separate same-project test confirmed that Compose switched volumes and restored access to the original data when switched back.
+
+The production Compose defaults still resolve to the existing database image and volume. A different image requires a separate restore volume in deployment preflight. Both the defaults and explicit override passed local checks, and the workflow now exercises those settings.
+
+Production preflight, HTTPS, redirect and blocked internal port checks passed from the VPS. Release `3cb0ccd` on schema 15 was healthy. The December 20 scheduled backup succeeded and the 64,814-byte archive passed checksum and full decode. The host had 2.3 GiB free during rehearsal. Hosted CI, the approved database cutover, off-host storage and restore, retention, failure alerts and independent external verification remain open.
+
 ## Implementation Phases 1–2 — 2026-12-20
 
 The operator chose local verification. Phase 1 passed the development Compose configuration and loopback database checks with PostgreSQL 18.7. The disposable project and volume were removed. The GitHub Actions run remains open.

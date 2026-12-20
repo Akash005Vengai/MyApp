@@ -79,7 +79,7 @@ services:
       retries: 8
 
   postgres:
-    image: postgres:18.7
+    image: ${LIFEOS_POSTGRES_IMAGE:-postgres:18.7}
     networks: [data]
     environment:
       POSTGRES_DB: lifeos
@@ -112,3 +112,4 @@ secrets:
 
 volumes:
   postgres-data:
+    name: ${LIFEOS_POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_postgres-data}
