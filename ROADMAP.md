@@ -1,6 +1,6 @@
 # Implementation backlog
 
-**Production candidate.** The Phase 1–2 release images have been built and scanned. The production database migration and live custom-role flow passed against a synthetic restore to a separate volume. Cutover approval, hosted CI and off-host recovery remain open. [Candidate status](PROJECT_STATUS.md#phase-12-production-candidate--2026-12-20) · [Cutover runbook](docs/deployment/FIRST_RELEASE.md#upgrade-to-configurable-roles-and-schema-16)
+**Phases 1–2 deployed.** Hosted CI passed, and production is running `9f87663` on patched PostgreSQL with schema 16. The cutover retained the original schema 15 volume and a verified database-only backup. The external ingress check passed from a GitHub-hosted runner. Off-host recovery and the signed-in production Reading Tracker walkthrough remain open. [Hosted run](https://github.com/Akash005Vengai/MyApp/actions/runs/50586844375) · [Deployment record](PROJECT_STATUS.md#schema-16-production-deployment--2026-12-20)
 
 **December 20 implementation checkpoint.** F01 passed local verification. F02 passed its local checks. The hosted CI gate remains open because the operator chose local verification. I01 and I02 passed their local acceptance tests. Phase 2 includes configurable global and shared workspace roles, with audited definitions, scope-aware assignment and tested session revocation. [Verification and deployment status](PROJECT_STATUS.md#implementation-phases-12--2026-12-20)
 

@@ -1,5 +1,17 @@
 # Project status
 
+## Schema 16 production deployment — 2026-12-20
+
+After hosted CI passed, the operator approved the maintenance window using local database recovery while off-host storage is pending. At 11:11 IST, LifeOS reopened on backend and gateway `9f87663` and patched PostgreSQL 18.7 Alpine. The cutover took 75 seconds. The fresh pre-cutover database dump passed checksum and full decode. Restored account, role-assignment, record and feedback counts matched, and Flyway applied migration 16.
+
+HTTPS, Nginx validation, anonymous role-management denial, private service ports and container health passed. A post-restore database dump also passed checksum and full decode. The original schema 15 volume `lifeos-prod_postgres-data` and the pre-cutover dump are retained for recovery. A GitHub-hosted runner independently verified HTTPS, redirect, blocked management routes and the absence of direct public service ports. The database backup timer remains active. Off-host database backups, failure alerts and the signed-in production Reading Tracker walkthrough remain open. [External smoke check](https://github.com/Akash005Vengai/MyApp/actions/runs/50613944387)
+
+The existing backup service ran successfully against the patched production database. Its 65,942-byte dump passed independent checksum and full decode. The schedule remains 03:30 IST daily for PostgreSQL only. The operator plans to upload the dumps to online storage later. A read-only release check found Reading Tracker in review with zero eligible independent reviewers.
+
+## Phase 1 hosted CI — 2026-12-20
+
+The operator approved a dedicated CI branch. The first hosted run rejected Java's four-part version string during setup. The workflow now requests Temurin 21 through `actions/setup-java@v5`. The runner resolved `21.0.13+2`. GitHub Actions passed both jobs for `ad20d0a`, including Compose volume selection, 11 backend tests, 3 frontend unit tests, 20 Chromium tests and the frontend production build. npm audit reported zero vulnerabilities. [Hosted run](https://github.com/Akash005Vengai/MyApp/actions/runs/50586844375)
+
 ## Phase 1–2 production candidate — 2026-12-20
 
 Built the backend and gateway images from `9f87663`. Trivy reported zero high or critical findings across the exact application images and the patched PostgreSQL candidate using cached vulnerability data dated 2026-12-18 UTC. The scanner warned that its EOL metadata lacked Alpine 3.25. A local scan of the outgoing history reported zero secret findings. The [cutover runbook](docs/deployment/FIRST_RELEASE.md#upgrade-to-configurable-roles-and-schema-16) records the image IDs.

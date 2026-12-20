@@ -7,7 +7,7 @@ Proposed scope is the current Reading Tracker workflow, including sign-in, works
 - [x] Use a build environment with Java 21, Node from frontend/.nvmrc (24.24.0), Maven and npm registry access and authorized Docker access. The deployment host also needs these because the first installation reruns verification.
 - [x] Resolve dependencies, review and commit frontend/package-lock.json and all required source, scripts and deployment files. Check for secrets and exclude production configuration. Obtain approval before pushing.
 - [x] From a clean checkout run ./scripts/verify.sh. Require Maven verification, ArchUnit, real PostgreSQL tests, npm clean install, high severity audit, frontend tests, production build and Chromium tests to pass. Check for skipped suites.
-- [ ] Review backend dependencies and built images for vulnerabilities and resolve release blockers.
+- [x] Review backend dependencies and built images for vulnerabilities and resolve release blockers.
 
 The clean Git export of `3d42f4a` passed `scripts/verify.sh` on 2026-12-18. It passed 11 backend tests with no skips, 3 frontend tests, 16 Chromium tests and npm audit with zero findings. GitHub returned no push or pull-request workflow run for this commit.
 
@@ -43,11 +43,11 @@ Trivy 0.77.0 reported zero high or critical findings in the candidate, including
 
 On 2026-12-19 the exact scanned candidate restored the synthetic Debian archive into a fresh, isolated volume. The `3cb0ccd` backend upgraded the schema from 14 to 15. API checks verified Reading Tracker record access, workspace isolation and private feedback visibility. Chromium signed in and reopened the restored book. Restore and verification took 137 seconds, including service startup. The disposable containers and volume were removed.
 
-The production database still uses the Debian image. A production cutover requires operator approval and a maintenance window. Pause application writes, verify a fresh logical backup and restore into a new volume with the tested Alpine image. Keep the original Debian volume available for rollback during the maintenance window. Check restored migrations, record and feedback permissions, service health and the backup job before reopening writes. After writes resume, a rollback requires a fresh logical copy from Alpine to preserve changes made since cutover.
+At the end of the December 19 rehearsal, production was still on the Debian image. The subsequent [schema 16 cutover](#upgrade-to-configurable-roles-and-schema-16) moved production to the patched image with a separate volume and retained the original for recovery.
 
 ### Upgrade to configurable roles and schema 16
 
-Rehearse the image set with a synthetic copy of schema 15. Record the exact backend, gateway and PostgreSQL image IDs and scan results. Use the same image IDs for the cutover. Confirm that the operator has approved the downtime and that verified off-host recovery is available.
+Rehearse the image set with a synthetic copy of schema 15. Record the exact backend, gateway and PostgreSQL image IDs and scan results. Use the same image IDs for the cutover. Confirm operator approval for the downtime and recovery plan. For this release, the operator approved proceeding with a verified local PostgreSQL dump and retention of the original PostgreSQL volume while off-host recovery is pending.
 
 The 2026-12-20 candidate uses the following local image IDs. Trivy reported zero high or critical findings against the cached vulnerability database dated 2026-12-18 UTC. The Alpine scanner warned that its EOL metadata lacked the PostgreSQL candidate's Alpine 3.25 release.
 
@@ -63,6 +63,8 @@ The 2026-12-20 candidate uses the following local image IDs. Trivy reported zero
 4. Before opening public traffic, rollback is available by stopping the staged services and starting the original configuration and volume with `--no-build --pull never --wait`. If validation passes, set the candidate environment's ingress directory back to the live path, install the new environment and recreate the gateway with the approved configuration. Run the HTTPS and container health checks, verify backup scheduling and record the new image IDs and volume.
 
 After the new socket starts accepting production writes, the old volume represents the pre-cutover snapshot. A recovery plan at that point must preserve new records, role definitions and assignments before reverting database or application versions.
+
+Production opened on schema 16 at 11:11 IST on 2026-12-20. The cutover took 75 seconds. The dedicated destination volume, restored data counts, application and Nginx health, HTTPS and absence of published service ports passed verification. The original volume and verified pre-cutover database dump were retained. A new database dump from the patched instance passed checksum and full decode. The regular database-only backup service also ran successfully against the patched instance and remains scheduled daily at 03:30 IST.
 
 ## 2. Rehearse in isolation
 
@@ -96,7 +98,7 @@ Preflight passed for the local release tag `147d918`, which combines the tested 
 - [x] Confirm first admin creation, service health and host network bindings. Check existing sites still work.
 - [x] Confirm the operator can sign in to the first admin account.
 - [x] Confirm private password storage and obtain approval to retire the bootstrap secret. Clear both bootstrap settings and verify they are empty in the running backend.
-- [ ] From an external network verify HTTPS, redirect, blocked management paths and no direct public database or backend ports.
+- [x] From an external network verify HTTPS, redirect, blocked management paths and no direct public database or backend ports. [GitHub-hosted check](https://github.com/Akash005Vengai/MyApp/actions/runs/50613944387)
 - [ ] Verify Reading Tracker save and reload from a signed-in external browser.
 - [x] Monitor errors, restarts, disk and backup completion through the first backup cycle. Record the public URL and results before declaring the release verified.
 
