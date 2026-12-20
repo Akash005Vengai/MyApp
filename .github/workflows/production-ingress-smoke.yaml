@@ -1,0 +1,14 @@
+name: LifeOS external ingress check
+on:
+  push:
+    branches: [ci/lifeos-schema-16-76602f4]
+permissions:
+  contents: read
+jobs:
+  public-ingress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify public HTTPS and private service ports
+        run: ./scripts/health-check.sh --public akash-app.duckdns.org
