@@ -86,8 +86,11 @@ public class ModuleReleases {
         Release release = release(module.id(), id);
         if (release.state() != State.IN_REVIEW) throw new ModuleCatalog.Conflict();
         boolean solo = isContributor(release, actor);
-        if (solo && !allowSoloApproval) {
-            throw new AccessDeniedException("Release reviewer must be independent");
+        if (solo) {
+            if (!allowSoloApproval) {
+                throw new AccessDeniedException("Release reviewer must be independent");
+            }
+            publisher(identity);
         }
         if (decision == Decision.APPROVED) requireCurrent(module, release);
         var updated = database.sql("""

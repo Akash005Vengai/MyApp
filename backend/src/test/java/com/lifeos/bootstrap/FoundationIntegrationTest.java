@@ -107,6 +107,11 @@ class FoundationIntegrationTest {
                     verifyCustomGlobalRoles(port, retained, database);
                     verifyCustomWorkspaceRoles(port, retained, database);
                 }
+                try (var context = (ServletWebServerApplicationContext) application.run(
+                        "--lifeos.releases.allow-solo-approval=true")) {
+                    verifySoloPublication(context.getWebServer().getPort(), retained,
+                            new JdbcTemplate(context.getBean(DataSource.class)));
+                }
             }
         }
     }
@@ -549,6 +554,8 @@ class FoundationIntegrationTest {
             var incompatible = submitRelease(admin, port, module, "ROLLBACK", 1, 1);
             assertEquals(201, incompatible.statusCode());
             String rollback = field(incompatible.body(), "id");
+            assertEquals(403, releaseAction(admin, port, module, rollback, "review",
+                    "{\"decision\":\"APPROVED\"}").statusCode());
             approveRelease(reviewer, port, module, rollback);
             String articles = "/api/v1/admin/modules/reading_articles";
             assertEquals(200, putJson(admin, port, articles + "/draft", createDraft).statusCode());
@@ -740,6 +747,46 @@ class FoundationIntegrationTest {
         return "{\"definition\":" + trimmed.substring(0, trimmed.length() - 1)
                 + ",\"dependencies\":[{\"moduleKey\":\"reading_notes\",\"fieldId\":\"" + field
                 + "\",\"type\":\"TEXT\"}]}}";
+    }
+
+    private void verifySoloPublication(int port, HttpClient admin, JdbcTemplate database) throws Exception {
+        String draft = """
+                {"definition":{"name":"Solo approval fixture","fields":[
+                  {"id":"title","label":"Title","type":"TEXT","required":true}
+                ],"form":["title"],"columns":["title"]}}
+                """;
+        String approval = "{\"decision\":\"APPROVED\"}";
+        UUID reviewerId = accountId(database, "release-reviewer@example.test");
+        String grants = "/api/v1/admin/users/" + reviewerId + "/global-roles/";
+        try (var reviewer = browser()) {
+            assertEquals(204, putJson(admin, port, grants + "MODULE_DEVELOPER", "{}").statusCode());
+            login(reviewer, port, "release-reviewer", "fixture-review-password");
+            String reviewerModule = "/api/v1/admin/modules/reviewer_solo";
+            assertEquals(200, putJson(reviewer, port, reviewerModule + "/draft", draft).statusCode());
+            var submitted = submitRelease(reviewer, port, reviewerModule, "PUBLISH", 1, 0);
+            assertEquals(201, submitted.statusCode());
+            String reviewerRelease = field(submitted.body(), "id");
+            assertEquals(403, releaseAction(reviewer, port, reviewerModule, reviewerRelease, "review", approval).statusCode());
+
+            assertEquals(204, putJson(admin, port, grants + "SUPER_ADMIN", "{}").statusCode());
+            login(reviewer, port, "release-reviewer", "fixture-review-password");
+            assertEquals(403, releaseAction(reviewer, port, reviewerModule, reviewerRelease, "review", approval).statusCode());
+
+            String publisherModule = "/api/v1/admin/modules/publisher_solo";
+            assertEquals(200, putJson(admin, port, publisherModule + "/draft", draft).statusCode());
+            submitted = submitRelease(admin, port, publisherModule, "PUBLISH", 1, 0);
+            assertEquals(201, submitted.statusCode());
+            String publisherRelease = field(submitted.body(), "id");
+            var approved = releaseAction(admin, port, publisherModule, publisherRelease, "review", approval);
+            assertEquals(200, approved.statusCode());
+            assertTrue(approved.body().matches("(?s).*\"soloApproval\"\\s*:\\s*true.*"));
+            assertEquals(403, releaseAction(reviewer, port, publisherModule, publisherRelease, "apply", "{}").statusCode());
+            assertEquals(200, releaseAction(admin, port, publisherModule, publisherRelease, "apply", "{}").statusCode());
+            assertEquals(1, database.queryForObject("""
+                    SELECT count(*) FROM lifeos.audit_events
+                    WHERE resource_id = ? AND action = 'release.approve.solo'
+                    """, Integer.class, UUID.fromString(publisherRelease)));
+        }
     }
 
     private void provisionReleaseReviewer(int port, HttpClient admin, HttpClient reviewer, JdbcTemplate database)
