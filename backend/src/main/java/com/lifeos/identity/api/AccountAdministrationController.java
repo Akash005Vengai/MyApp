@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.lifeos.identity.application.AccountAdministration;
+import com.lifeos.identity.application.RoleAdministration;
 import com.lifeos.identity.application.SessionIdentity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -51,14 +52,14 @@ class AccountAdministrationController {
 
     @PutMapping("/{id}/global-roles/{role}")
     ResponseEntity<Void> grant(@AuthenticationPrincipal SessionIdentity identity, @PathVariable("id") UUID id,
-                               @PathVariable("role") AccountAdministration.GlobalRole role) {
+                               @PathVariable("role") String role) {
         administration.setRole(identity, id, role, true);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}/global-roles/{role}")
     ResponseEntity<Void> revoke(@AuthenticationPrincipal SessionIdentity identity, @PathVariable("id") UUID id,
-                                @PathVariable("role") AccountAdministration.GlobalRole role) {
+                                @PathVariable("role") String role) {
         administration.setRole(identity, id, role, false);
         return ResponseEntity.noContent().build();
     }
@@ -71,6 +72,11 @@ class AccountAdministrationController {
     @ExceptionHandler(AccountAdministration.AccountConflict.class)
     ResponseEntity<Void> conflict() {
         return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore()).build();
+    }
+
+    @ExceptionHandler(RoleAdministration.InvalidRole.class)
+    ResponseEntity<Void> invalidRole() {
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
     }
 
     record StatusChange(@NotNull AccountAdministration.AccountStatus status) {}

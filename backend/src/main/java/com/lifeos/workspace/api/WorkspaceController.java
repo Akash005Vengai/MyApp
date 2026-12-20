@@ -8,7 +8,7 @@ import com.lifeos.workspace.application.WorkspaceDirectory;
 import com.lifeos.workspace.application.WorkspaceManagement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -71,6 +71,13 @@ class WorkspaceController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/{id}/member-roles")
+    ResponseEntity<List<WorkspaceManagement.RoleOption>> customRoles(@AuthenticationPrincipal SessionIdentity identity,
+                                                                    @PathVariable("id") UUID workspace) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(management.customRoles(identity.getUsername(), identity.authVersion(), workspace));
+    }
+
     @DeleteMapping("/{id}/members/{userId}")
     ResponseEntity<Void> remove(@AuthenticationPrincipal SessionIdentity identity, @PathVariable("id") UUID workspace,
                                 @PathVariable("userId") UUID member) {
@@ -88,12 +95,12 @@ class WorkspaceController {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).cacheControl(CacheControl.noStore()).build();
     }
 
-    @ExceptionHandler(WorkspaceManagement.InvalidWorkspaceName.class)
+    @ExceptionHandler({WorkspaceManagement.InvalidWorkspaceName.class, WorkspaceManagement.InvalidWorkspaceRole.class})
     ResponseEntity<Void> invalid() {
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
     }
 
     record CreateRequest(@NotBlank @Size(max = 120) String name) {}
 
-    record RoleRequest(@NotNull WorkspaceManagement.MemberRole role) {}
+    record RoleRequest(@NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{0,47}") String role) {}
 }

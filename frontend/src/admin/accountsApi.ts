@@ -1,7 +1,6 @@
 import { mutate, request, requireStatus } from '../api';
 
 export type ManagedStatus = 'ACTIVE' | 'DISABLED';
-export type GlobalRole = 'SUPER_ADMIN' | 'USER_MANAGEMENT_ADMIN' | 'RELEASE_ADMIN' | 'MODULE_DEVELOPER';
 
 export interface Account {
   id: string;
@@ -26,7 +25,7 @@ export async function changeStatus(id: string, status: ManagedStatus): Promise<v
   await mutate(usersPath + '/' + encodeURIComponent(id) + '/status', { status }, 204, 'PUT');
 }
 
-export async function changeGlobalRole(id: string, role: GlobalRole, grant: boolean): Promise<void> {
+export async function changeGlobalRole(id: string, role: string, grant: boolean): Promise<void> {
   await mutate(usersPath + '/' + encodeURIComponent(id) + '/global-roles/' + encodeURIComponent(role),
     null, 204, grant ? 'PUT' : 'DELETE');
 }

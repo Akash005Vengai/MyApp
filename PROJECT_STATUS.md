@@ -1,5 +1,17 @@
 # Project status
 
+## Implementation Phases 1–2 — 2026-12-20
+
+The operator chose local verification. Phase 1 passed the development Compose configuration and loopback database checks with PostgreSQL 18.7. The disposable project and volume were removed. The GitHub Actions run remains open.
+
+Phase 2 adds configurable global and shared workspace roles in Admin Studio and assignment through Accounts and workspace member management. Flyway migration 16 preserves the existing role IDs, permission grants and assignments. Built-in roles retain their authority. Workspace owners assign custom workspace roles. Definition edits are revision-checked and audited, and global permission changes revoke affected sessions.
+
+The PostgreSQL integration test upgraded schema 14 to 16 and checked existing sessions, role separation, cross-workspace denial, rejection of self-grants, revocation and stale role updates. The scope and binding decisions are recorded in the [admin guide](docs/admin-guide/ADMIN_GUIDE.md#manage-custom-roles).
+
+From a clean export with these source changes, `scripts/verify.sh` passed 11 backend tests, 3 frontend unit tests, 20 Chromium tests and the production frontend build. npm audit reported zero vulnerabilities. Trivy with the cached vulnerability database reported zero high or critical findings in the packaged backend JAR. Git whitespace checks passed.
+
+This increment is local. The last recorded production release is `3cb0ccd` on schema 15. The production PostgreSQL image cutover remains a separate, operator-approved first-release item.
+
 ## Phase 1 closeout — 2026-12-19
 
 The development Compose configuration, example environment and editor settings are tracked in `2c0acfd`. The development database started and accepted connections on its loopback port. The disposable project and volume were removed. The workflow's whitespace and Compose validation commands passed locally. GitHub reported zero push and pull-request workflow runs for `cad3687`. A hosted run needs permission to push a CI branch.

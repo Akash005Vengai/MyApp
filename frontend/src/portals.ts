@@ -14,5 +14,6 @@ export function portalFor(path: string): Portal | null {
 
 export function canOpenAdmin(profile: Profile): boolean {
   return Boolean(profile.canInvite || profile.canConfigureModules
-    || profile.canManageUsers || profile.canReviewFeedback || profile.canApproveReleases || profile.canPublishModules);
+    || profile.canManageUsers || profile.canManageRoles || profile.canReviewFeedback
+    || profile.canApproveReleases || profile.canPublishModules);
 }

@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**December 20 implementation checkpoint.** F01 passed local verification. F02 passed its local checks. The hosted CI gate remains open because the operator chose local verification. I01 and I02 passed their local acceptance tests. Phase 2 includes configurable global and shared workspace roles, with audited definitions, scope-aware assignment and tested session revocation. [Verification and deployment status](PROJECT_STATUS.md#implementation-phases-12--2026-12-20)
+
 **Phase 1 closeout.** F01 development Compose started successfully. F02 local checks passed from a clean export with 11 backend, 3 frontend and 19 Chromium tests. The hosted workflow run needs an approved branch push. The patched PostgreSQL candidate passed its high and critical vulnerability scan and the synthetic restore rehearsal through schema 15. Production still needs an approved cutover. [Candidate and cutover details](docs/deployment/FIRST_RELEASE.md#patched-postgresql-candidate).
 
 Each row depends on the earlier foundation it consumes. All items after Phase 0 await approval. First deliver the Reading Tracker vertical slice as one acceptance milestone across Phases 2–5, pulling a minimal private feedback increment forward from Phase 9.
@@ -10,7 +12,7 @@ Each row depends on the earlier foundation it consumes. All items after Phase 0 
 | 1 / F01 | Maven Wrapper, Java package boundaries, React strict build, PostgreSQL Compose dev and Flyway | Reproducible clean builds and migrations, health endpoint verified |
 | 1 / F02 | CI build, formatting, dependency checks, ArchUnit, Testcontainers and browser harness | CI runs and records results from a clean checkout |
 | 2 / I01 | Identity, bootstrap, invite, login/logout, session and personal workspace | Token reuse and deactivated sessions denied |
-| 2 / I02 | Scoped RBAC, user and workspace management, audit, reset and throttling | Role separation, two-user authorization and revocation tests |
+| 2 / I02 | Scoped RBAC, configurable role definitions, user and workspace management, audit, reset and throttling | Role separation, two-user authorization and revocation tests |
 | 3 / C01 | Schemas, stable ID module versions, release pointer, workspace record API | Race, invalid config and invalid records covered with real database tests |
 | 3 / C02 | Generic JSONB storage, archive/restore, pagination, fields and registered form/table rendering | Authorized CRUD and query work through API and UI |
 | 4 / A01 | Module, Field, Form, Table and Navigation builders, draft preview/validation and comparison | Reading Tracker created by Admin Studio and stale edit rejected |

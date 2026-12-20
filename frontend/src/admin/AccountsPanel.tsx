@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { ApiError } from '../api';
 import {
-  accountPageSize, changeGlobalRole, changeStatus, listAccounts, type Account, type GlobalRole, type ManagedStatus,
+  accountPageSize, changeGlobalRole, changeStatus, listAccounts, type Account, type ManagedStatus,
 } from './accountsApi';
+import type { RoleDefinition } from './rolesApi';
 
-const roles: Record<GlobalRole, string> = {
+const builtInRoles: Record<string, string> = {
   SUPER_ADMIN: 'Super Admin',
   RELEASE_ADMIN: 'Release Reviewer',
   MODULE_DEVELOPER: 'Module Developer',
@@ -13,11 +14,11 @@ const roles: Record<GlobalRole, string> = {
 
 type Change =
   | { account: Account; status: ManagedStatus }
-  | { account: Account; role: GlobalRole; grant: boolean };
+  | { account: Account; role: string; label: string; grant: boolean };
 
 function actionLabel(change: Change) {
   if ('status' in change) return change.status === 'ACTIVE' ? 'Activate account' : 'Disable account';
-  return (change.grant ? 'Grant ' : 'Revoke ') + roles[change.role];
+  return (change.grant ? 'Grant ' : 'Revoke ') + change.label;
 }
 
 function accountError(error: unknown, fallback: string) {
@@ -30,9 +31,11 @@ function accountError(error: unknown, fallback: string) {
   return fallback;
 }
 
-export function AccountsPanel({ userId, canManageRoles, disabled }: {
+export function AccountsPanel({ userId, canManageRoles, customRoles, refreshRoles, disabled }: {
   userId: string;
   canManageRoles: boolean;
+  customRoles: RoleDefinition[];
+  refreshRoles: () => Promise<void>;
   disabled: boolean;
 }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -43,6 +46,10 @@ export function AccountsPanel({ userId, canManageRoles, disabled }: {
   const [notice, setNotice] = useState('');
   const blocked = busy || disabled;
   const last = accounts?.at(-1);
+  const roles = new Map([
+    ...Object.entries(builtInRoles),
+    ...customRoles.map((role): [string, string] => [role.code, role.name + ' (' + role.code + ')']),
+  ]);
 
   async function load(pages: (string | null)[]) {
     setBusy(true);
@@ -52,6 +59,13 @@ export function AccountsPanel({ userId, canManageRoles, disabled }: {
     try {
       setAccounts(await listAccounts(pages.at(-1) ?? null));
       setCursors(pages);
+      if (canManageRoles) {
+        try {
+          await refreshRoles();
+        } catch (cause) {
+          setError(accountError(cause, 'Could not load custom roles. Refresh accounts to try again.'));
+        }
+      }
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         setAccounts(null);
@@ -120,7 +134,7 @@ export function AccountsPanel({ userId, canManageRoles, disabled }: {
                   <p className="break-all text-sm">{account.email}</p>
                   <p className="text-sm">{account.status === 'ACTIVE' ? 'Active' : account.status === 'DISABLED' ? 'Disabled' : 'Locked'}</p>
                   {account.globalRoles.length > 0 && (
-                    <p className="text-sm">{account.globalRoles.map((role) => roles[role as GlobalRole] ?? role).join(', ')}</p>
+                    <p className="text-sm">{account.globalRoles.map((role) => roles.get(role) ?? role).join(', ')}</p>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {mayChangeStatus && (
@@ -129,9 +143,9 @@ export function AccountsPanel({ userId, canManageRoles, disabled }: {
                         {account.status === 'ACTIVE' ? 'Disable account' : 'Activate account'}
                       </button>
                     )}
-                    {canManageRoles && !self && (Object.keys(roles) as GlobalRole[]).map((role) => {
+                    {canManageRoles && !self && Array.from(roles, ([role, label]) => {
                       const grant = !account.globalRoles.includes(role);
-                      const change = { account, role, grant };
+                      const change = { account, role, label, grant };
                       return <button type="button" className="button-secondary" key={role}
                         disabled={blocked || (grant && account.status !== 'ACTIVE')}
                         onClick={() => setPending(change)}>{actionLabel(change)}</button>;

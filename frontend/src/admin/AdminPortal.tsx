@@ -5,8 +5,12 @@ import { issueInvitation, type Invitation, type Profile } from '../identity/api'
 import { ModuleStudio } from '../modules/ModuleStudio';
 import { ReleasesPanel } from '../modules/ReleasesPanel';
 import { AccountsPanel } from './AccountsPanel';
+import { RolesPanel } from './RolesPanel';
+import { listRoleCatalog, type RoleCatalog } from './rolesApi';
 
 export function AdminPortal({ profile, disabled }: { profile: Profile; disabled: boolean }) {
+  const [catalog, setCatalog] = useState<RoleCatalog | null>(null);
+
   return (
     <>
       {profile.canConfigureModules && (
@@ -16,8 +20,11 @@ export function AdminPortal({ profile, disabled }: { profile: Profile; disabled:
         <ReleasesPanel canApprove={profile.canApproveReleases} canApply={profile.canPublishModules} />
       )}
       {profile.canReviewFeedback && <FeedbackPanel review />}
+      {profile.canManageRoles && <RolesPanel catalog={catalog} onCatalog={setCatalog} disabled={disabled} />}
       {profile.canManageUsers && (
-        <AccountsPanel userId={profile.id} canManageRoles={profile.canManageRoles} disabled={disabled} />
+        <AccountsPanel userId={profile.id} canManageRoles={profile.canManageRoles} disabled={disabled}
+          customRoles={catalog?.roles.filter((role) => role.scope === 'GLOBAL') ?? []}
+          refreshRoles={async () => setCatalog(await listRoleCatalog())} />
       )}
       {profile.canInvite && <Invitations disabled={disabled} />}
     </>

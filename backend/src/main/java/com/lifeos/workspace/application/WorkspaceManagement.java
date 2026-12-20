@@ -10,6 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkspaceManagement {
+    private static final String VIEWER = "WORKSPACE_VIEWER";
+    private static final String MANAGER = "WORKSPACE_MANAGER";
+
     private final JdbcClient database;
     private final AuditLog audit;
 
@@ -36,7 +39,7 @@ public class WorkspaceManagement {
                 VALUES (:workspace, :owner, 'SHARED', :name)
                 """).param("workspace", workspace).param("owner", owner).param("name", label).update();
         addMembership(workspace, owner);
-        grantRole(workspace, owner, owner, MemberRole.WORKSPACE_MANAGER);
+        grantRole(workspace, owner, owner, workspaceRole(MANAGER));
         record(owner, workspace, "workspace.create", "workspace", workspace);
         return new WorkspaceDirectory.Workspace(workspace, label, "SHARED", true);
     }
@@ -46,16 +49,10 @@ public class WorkspaceManagement {
         requireManager(email, version, workspace);
         return database.sql("""
                 SELECT u.id, u.display_name, w.owner_id = u.id AS owner,
-                       CASE WHEN EXISTS (
-                           SELECT 1 FROM lifeos.workspace_permission_grants g
-                           WHERE g.workspace_id = w.id AND g.user_id = u.id
-                             AND g.permission_code = 'workspace.members.manage'
-                       ) THEN 'WORKSPACE_MANAGER'
-                       WHEN EXISTS (
-                           SELECT 1 FROM lifeos.workspace_permission_grants g
-                           WHERE g.workspace_id = w.id AND g.user_id = u.id
-                             AND g.permission_code = 'workspace.read'
-                       ) THEN 'WORKSPACE_VIEWER' END AS role
+                       (SELECT r.code FROM lifeos.user_role_assignments ra
+                        JOIN lifeos.roles r ON r.id = ra.role_id AND r.workspace_scoped
+                        WHERE ra.workspace_id = w.id AND ra.user_id = u.id
+                        ORDER BY (r.code = 'WORKSPACE_MANAGER') DESC, r.code LIMIT 1) AS role
                 FROM lifeos.workspace_members m
                 JOIN lifeos.users u ON u.id = m.user_id
                 JOIN lifeos.workspaces w ON w.id = m.workspace_id
@@ -67,9 +64,22 @@ public class WorkspaceManagement {
     }
 
     @Transactional
-    public void setRole(String email, long version, UUID workspace, UUID member, MemberRole role) {
+    public List<RoleOption> customRoles(String email, long version, UUID workspace) {
         Manager manager = requireManager(email, version, workspace);
-        requireDelegation(manager, workspace, member, role == MemberRole.WORKSPACE_MANAGER);
+        if (!manager.actor().equals(manager.owner())) {
+            return List.of();
+        }
+        return database.sql("""
+                SELECT code, custom_name FROM lifeos.roles
+                WHERE workspace_scoped AND custom_name IS NOT NULL ORDER BY custom_name, code
+                """).query((row, number) -> new RoleOption(row.getString("code"), row.getString("custom_name"))).list();
+    }
+
+    @Transactional
+    public void setRole(String email, long version, UUID workspace, UUID member, String role) {
+        Manager manager = requireManager(email, version, workspace);
+        requireDelegation(manager, workspace, member, !VIEWER.equals(role));
+        UUID roleId = workspaceRole(role);
         boolean active = database.sql("SELECT EXISTS (SELECT 1 FROM lifeos.users WHERE id = :id AND status = 'ACTIVE')")
                 .param("id", member).query(Boolean.class).single();
         if (!active) {
@@ -79,10 +89,10 @@ public class WorkspaceManagement {
         database.sql("""
                 DELETE FROM lifeos.user_role_assignments ra USING lifeos.roles r
                 WHERE ra.role_id = r.id AND ra.workspace_id = :workspace AND ra.user_id = :member
-                    AND r.code IN ('WORKSPACE_VIEWER', 'WORKSPACE_MANAGER') AND r.code <> :role
-                """).param("workspace", workspace).param("member", member).param("role", role.name()).update();
-        grantRole(workspace, member, manager.actor(), role);
-        record(manager.actor(), workspace, "workspace.member.role." + role.name(), "user", member);
+                    AND r.workspace_scoped AND r.id <> :role
+                """).param("workspace", workspace).param("member", member).param("role", roleId).update();
+        grantRole(workspace, member, manager.actor(), roleId);
+        record(manager.actor(), workspace, "workspace.member.role." + role, "user", member);
     }
 
     @Transactional
@@ -118,7 +128,7 @@ public class WorkspaceManagement {
         return new Manager(actor, owner);
     }
 
-    private void requireDelegation(Manager manager, UUID workspace, UUID target, boolean grantingManager) {
+    private void requireDelegation(Manager manager, UUID workspace, UUID target, boolean ownerOnlyRole) {
         if (target.equals(manager.owner()) || target.equals(manager.actor())) {
             throw new DelegationDenied();
         }
@@ -132,7 +142,7 @@ public class WorkspaceManagement {
                         AND g.permission_code = 'workspace.members.manage'
                 )
                 """).param("workspace", workspace).param("user", target).query(Boolean.class).single();
-        if (grantingManager || targetManages) {
+        if (ownerOnlyRole || targetManages) {
             throw new DelegationDenied();
         }
     }
@@ -144,9 +154,12 @@ public class WorkspaceManagement {
                 """).param("workspace", workspace).param("member", member).update();
     }
 
-    private void grantRole(UUID workspace, UUID member, UUID actor, MemberRole role) {
-        var roleId = database.sql("SELECT id FROM lifeos.roles WHERE code = :role")
-                .param("role", role.name()).query(UUID.class).single();
+    private UUID workspaceRole(String code) {
+        return database.sql("SELECT id FROM lifeos.roles WHERE code = :code AND workspace_scoped FOR SHARE")
+                .param("code", code).query(UUID.class).optional().orElseThrow(InvalidWorkspaceRole::new);
+    }
+
+    private void grantRole(UUID workspace, UUID member, UUID actor, UUID roleId) {
         database.sql("""
                 INSERT INTO lifeos.user_role_assignments (id, user_id, role_id, workspace_id, granted_by)
                 VALUES (:id, :member, :role, :workspace, :actor)
@@ -161,11 +174,13 @@ public class WorkspaceManagement {
 
     private record Manager(UUID actor, UUID owner) {}
 
-    public enum MemberRole { WORKSPACE_VIEWER, WORKSPACE_MANAGER }
-
     public record Member(UUID id, String displayName, boolean owner, String role) {}
 
+    public record RoleOption(String code, String name) {}
+
     public static class InvalidWorkspaceName extends RuntimeException {}
+
+    public static class InvalidWorkspaceRole extends RuntimeException {}
 
     public static class WorkspaceUnavailable extends RuntimeException {}
 

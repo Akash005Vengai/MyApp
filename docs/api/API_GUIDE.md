@@ -16,3 +16,17 @@ Use JSON and OpenAPI 3.1 under /api/v1. Admin paths enforce capability checks. U
 Use 201 with Location on create and 204 on successful archive/logout. Return RFC 9457 Problem Details with stable type/code, status, requestId and optional fieldErrors keyed by stable field ID. Use 400 for malformed requests, 401 for absent/invalid identity, 403 for denied known capabilities, 404 for inaccessible private resources, 409 for domain conflicts, 412 for stale ETags, 422 for validation and 428 for required missing preconditions. [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 
 Use opaque ETags with If-Match for draft and record writes. Cap pages at 100. Initial records pagination uses a stable sort and an opaque cursor bound to filters and workspace. Later export/import and workflow endpoints use scoped idempotency keys with payload digest and persisted result. Include a server-generated request ID and redact secrets from logs. Consistent archive/restoration and capability-filtered responses should be contract tested before client releases.
+
+## Custom roles
+
+Role definition endpoints require `role.manage`. Writes require CSRF protection and create audit events.
+
+| Route | Input and result |
+|---|---|
+| `GET /api/v1/admin/roles` | Returns `roles`, `globalPermissions` and `workspacePermissions` |
+| `POST /api/v1/admin/roles` | JSON `code`, `name`, `scope` (`GLOBAL` or `WORKSPACE`) and `permissions`. Returns 201 with the definition and revision |
+| `PUT /api/v1/admin/roles/{id}` | JSON `revision`, `name` and `permissions`. Returns 200 with the saved definition |
+| `DELETE /api/v1/admin/roles/{id}?revision={revision}` | Deletes an unassigned custom role and returns 204 |
+| `GET /api/v1/workspaces/{id}/member-roles` | Returns custom workspace role codes and names to the owner. Delegated managers receive an empty list |
+
+Custom codes start with `CUSTOM_` followed by 1–41 uppercase letters, digits or underscores, starting with a letter. Scope and code are immutable. Invalid permissions or assignment scopes return 400. A duplicate code, stale revision or deletion of an assigned role returns 409. Only workspace owners can assign custom workspace roles through the member endpoint.

@@ -7,13 +7,16 @@ export interface Workspace {
   canWriteRecords?: boolean;
 }
 
-export type WorkspaceRole = 'WORKSPACE_VIEWER' | 'WORKSPACE_MANAGER';
+export interface RoleOption {
+  code: string;
+  name: string;
+}
 
 export interface WorkspaceMember {
   id: string;
   displayName: string;
   owner: boolean;
-  role: WorkspaceRole | null;
+  role: string | null;
 }
 
 function workspacePath(id: string) {
@@ -40,7 +43,13 @@ export async function listMembers(id: string): Promise<WorkspaceMember[] | null>
   return response.json() as Promise<WorkspaceMember[]>;
 }
 
-export async function setMemberRole(id: string, userId: string, role: WorkspaceRole): Promise<void> {
+export async function listMemberRoles(id: string): Promise<RoleOption[]> {
+  const response = await request(workspacePath(id) + '/member-roles');
+  requireStatus(response, 200);
+  return response.json() as Promise<RoleOption[]>;
+}
+
+export async function setMemberRole(id: string, userId: string, role: string): Promise<void> {
   await mutate(workspacePath(id) + '/members/' + encodeURIComponent(userId), { role }, 204, 'PUT');
 }
 

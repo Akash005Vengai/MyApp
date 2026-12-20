@@ -29,6 +29,9 @@ test('owner creates a workspace, grants access, changes the role and removes the
       ...(role ? [{ id: readerId, displayName: 'Reader', owner: false, role }] : []),
     ],
   }));
+  await page.route('**/api/v1/workspaces/shared/member-roles', (route) => route.fulfill({
+    json: [{ code: 'CUSTOM_CONTRIBUTOR', name: 'Contributor' }],
+  }));
   await page.route(`**/api/v1/workspaces/shared/members/${readerId}`, (route) => {
     expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
     if (route.request().method() === 'PUT') role = route.request().postDataJSON().role;
@@ -48,6 +51,9 @@ test('owner creates a workspace, grants access, changes the role and removes the
   await page.getByLabel('Member user ID').fill(readerId);
   await page.getByRole('button', { name: 'Add member' }).click();
   await expect(page.getByText('Reader · Viewer')).toBeVisible();
+  await page.getByLabel('Role for Reader').selectOption('CUSTOM_CONTRIBUTOR');
+  await page.getByRole('button', { name: 'Save role' }).click();
+  await expect(page.getByText('Reader · Contributor')).toBeVisible();
   await page.getByLabel('Role for Reader').selectOption('WORKSPACE_MANAGER');
   await page.getByRole('button', { name: 'Save role' }).click();
   await expect(page.getByText('Reader · Manager')).toBeVisible();

@@ -60,18 +60,22 @@ public class AccountAdministration {
     }
 
     @Transactional
-    public void setRole(SessionIdentity identity, UUID id, GlobalRole role, boolean granted) {
+    public void setRole(SessionIdentity identity, UUID id, String role, boolean granted) {
         lockAdministration();
         UUID actor = manager(identity, "role.manage");
+        UUID roleId = database.sql("""
+                SELECT id FROM lifeos.roles WHERE code = :code AND NOT workspace_scoped
+                    AND (custom_name IS NOT NULL OR
+                        code IN ('SUPER_ADMIN', 'USER_MANAGEMENT_ADMIN', 'RELEASE_ADMIN', 'MODULE_DEVELOPER'))
+                """).param("code", role).query(UUID.class).optional()
+                .orElseThrow(RoleAdministration.InvalidRole::new);
         Target target = target(actor, id);
         if (granted && !"ACTIVE".equals(target.status())) {
             throw new AccountConflict("Only active accounts can receive global roles");
         }
-        if (!granted && role == GlobalRole.SUPER_ADMIN && target.superAdmin()) {
+        if (!granted && "SUPER_ADMIN".equals(role) && target.superAdmin()) {
             requireAnotherActiveAdmin(id);
         }
-        UUID roleId = database.sql("SELECT id FROM lifeos.roles WHERE code = :code")
-                .param("code", role.name()).query(UUID.class).single();
         int changed = granted ? database.sql("""
                 INSERT INTO lifeos.user_role_assignments (id, user_id, role_id, granted_by)
                 VALUES (:id, :user, :role, :actor)
@@ -83,16 +87,16 @@ public class AccountAdministration {
                 """).param("user", id).param("role", roleId).update();
         if (changed != 0) {
             invalidate(id, target.email());
-            audit(actor, "role." + (granted ? "grant." : "revoke.") + role.name(), id);
+            audit(actor, "role." + (granted ? "grant." : "revoke.") + role, id);
         }
     }
 
     // Global role writers, bootstrap and operator recovery share this existing singleton row.
-    private void lockAdministration() {
+    void lockAdministration() {
         database.sql("SELECT id FROM lifeos.identity_bootstrap WHERE id = 1 FOR UPDATE").query(Integer.class).single();
     }
 
-    private UUID manager(SessionIdentity identity, String permission) {
+    UUID manager(SessionIdentity identity, String permission) {
         UUID actor = database.sql("""
                 SELECT id FROM lifeos.users
                 WHERE email = :email AND auth_version = :version AND status = 'ACTIVE' FOR SHARE
@@ -148,7 +152,7 @@ public class AccountAdministration {
         }
     }
 
-    private void invalidate(UUID id, String email) {
+    void invalidate(UUID id, String email) {
         database.sql("UPDATE lifeos.users SET auth_version = auth_version + 1 WHERE id = :id").param("id", id).update();
         database.sql("DELETE FROM lifeos.password_resets WHERE user_id = :id OR issued_by = :id").param("id", id).update();
         sessions.deleteAll(email);
@@ -159,8 +163,6 @@ public class AccountAdministration {
     }
 
     public enum AccountStatus { ACTIVE, DISABLED }
-
-    public enum GlobalRole { SUPER_ADMIN, USER_MANAGEMENT_ADMIN, RELEASE_ADMIN, MODULE_DEVELOPER }
 
     public record AccountSummary(UUID id, String email, String displayName, String status, List<String> globalRoles) {}
 

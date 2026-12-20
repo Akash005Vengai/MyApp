@@ -94,6 +94,9 @@ class FoundationIntegrationTest {
                     assertEquals(1, database.queryForObject(
                             "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '15' AND success",
                             Integer.class));
+                    assertEquals(1, database.queryForObject(
+                            "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '16' AND success",
+                            Integer.class));
                     assertEquals(0, releaseReviewerPublishGrants(database));
                     verifyWorkspaceAccess(port, retained, outsider, database);
                     verifyWorkspaceManagement(port, retained, outsider, database);
@@ -101,6 +104,8 @@ class FoundationIntegrationTest {
                     verifyOperatorRecovery(port, retained, database, context.getBean(OperatorAdminRecovery.class));
                     verifyAccountAdministration(port, retained, database);
                     verifyReadingTrackerApi(port, retained, database);
+                    verifyCustomGlobalRoles(port, retained, database);
+                    verifyCustomWorkspaceRoles(port, retained, database);
                 }
             }
         }
@@ -317,6 +322,113 @@ class FoundationIntegrationTest {
                     WHERE action IN ('user.status.DISABLED', 'user.status.ACTIVE',
                                      'role.grant.USER_MANAGEMENT_ADMIN', 'role.revoke.USER_MANAGEMENT_ADMIN')
                     """, Integer.class));
+        }
+    }
+
+    private void verifyCustomGlobalRoles(int port, HttpClient admin, JdbcTemplate database) throws Exception {
+        String roles = "/api/v1/admin/roles";
+        String readerRole = "/api/v1/admin/users/" + accountId(database, "reader@example.test")
+                + "/global-roles/CUSTOM_INVITER";
+        String adminRole = "/api/v1/admin/users/" + accountId(database, "admin@example.test")
+                + "/global-roles/CUSTOM_INVITER";
+        String definition = """
+                {"code":"CUSTOM_INVITER","name":"Inviter","scope":"GLOBAL","permissions":["user.invite"]}
+                """;
+        String change = """
+                {"revision":0,"name":"Account manager","permissions":["user.manage"]}
+                """;
+        try (var reader = browser()) {
+            login(reader, port, "reader", "fixture-new-password");
+            assertEquals(401, get(port, roles).statusCode());
+            assertEquals(403, get(reader, port, roles).statusCode());
+            assertEquals(403, post(reader, port, roles, "application/json", definition, csrf(reader, port)).statusCode());
+            assertEquals(400, post(admin, port, roles, "application/json",
+                    definition.replace("user.invite", "module.publish"), csrf(admin, port)).statusCode());
+            assertEquals(400, post(admin, port, roles, "application/json",
+                    definition.replace("user.invite", "role.manage"), csrf(admin, port)).statusCode());
+            assertEquals(400, post(admin, port, roles, "application/json",
+                    definition.replace("user.invite", "record.read"), csrf(admin, port)).statusCode());
+            var created = post(admin, port, roles, "application/json", definition, csrf(admin, port));
+            assertEquals(201, created.statusCode(), created.body());
+            UUID id = UUID.fromString(field(created.body(), "id"));
+            String role = roles + "/" + id;
+            assertTrue(get(admin, port, roles).body().contains("CUSTOM_INVITER"));
+            assertEquals(409, post(admin, port, roles, "application/json", definition, csrf(admin, port)).statusCode());
+            UUID superAdmin = database.queryForObject("SELECT id FROM lifeos.roles WHERE code = 'SUPER_ADMIN'", UUID.class);
+            assertEquals(404, putJson(admin, port, roles + "/" + superAdmin, change).statusCode());
+            assertEquals(403, putJson(admin, port, adminRole, "{}").statusCode());
+            assertEquals(204, putJson(admin, port, readerRole, "{}").statusCode());
+            assertEquals(401, get(reader, port, "/api/v1/me").statusCode());
+            login(reader, port, "reader", "fixture-new-password");
+            assertTrue(get(reader, port, "/api/v1/me").body().matches("(?s).*\"canInvite\"\\s*:\\s*true.*"));
+            assertEquals(403, get(reader, port, "/api/v1/admin/users").statusCode());
+            assertEquals(409, delete(admin, port, role + "?revision=0").statusCode());
+            var updated = putJson(admin, port, role, change);
+            assertEquals(200, updated.statusCode(), updated.body());
+            assertEquals(409, putJson(admin, port, role, change).statusCode());
+            assertEquals(401, get(reader, port, "/api/v1/me").statusCode());
+            login(reader, port, "reader", "fixture-new-password");
+            assertEquals(200, get(reader, port, "/api/v1/admin/users").statusCode());
+            assertTrue(get(reader, port, "/api/v1/me").body().matches("(?s).*\"canInvite\"\\s*:\\s*false.*"));
+            assertEquals(204, delete(admin, port, readerRole).statusCode());
+            assertEquals(401, get(reader, port, "/api/v1/me").statusCode());
+            assertEquals(204, delete(admin, port, role + "?revision=1").statusCode());
+            assertEquals(3, database.queryForObject("""
+                    SELECT count(*) FROM lifeos.audit_events
+                    WHERE resource_id = ? AND resource_type = 'role' AND action LIKE 'role.definition.%'
+                    """, Integer.class, id));
+        }
+    }
+
+    private void verifyCustomWorkspaceRoles(int port, HttpClient admin, JdbcTemplate database) throws Exception {
+        String roles = "/api/v1/admin/roles";
+        String workspaceRoot = "/api/v1/workspaces";
+        UUID inviteeId = accountId(database, "invitee@example.test");
+        String definition = """
+                {"code":"CUSTOM_CONTRIBUTOR","name":"Contributor","scope":"WORKSPACE",
+                 "permissions":["workspace.read","record.read","record.write.own"]}
+                """;
+        String downgrade = """
+                {"revision":0,"name":"Reader","permissions":["workspace.read","record.read"]}
+                """;
+        try (var owner = browser(); var invitee = browser()) {
+            login(owner, port, "reader", "fixture-new-password");
+            login(invitee, port, "invitee", "fixture-password");
+            assertEquals(400, post(admin, port, roles, "application/json",
+                    definition.replace("record.read", "workspace.members.manage"), csrf(admin, port)).statusCode());
+            var created = post(admin, port, roles, "application/json", definition, csrf(admin, port));
+            assertEquals(201, created.statusCode(), created.body());
+            String role = roles + "/" + field(created.body(), "id");
+            assertEquals(400, putJson(admin, port, "/api/v1/admin/users/" + inviteeId
+                    + "/global-roles/CUSTOM_CONTRIBUTOR", "{}").statusCode());
+            var workspace = post(owner, port, workspaceRoot, "application/json",
+                    "{\"name\":\"Custom roles\"}", csrf(owner, port));
+            assertEquals(201, workspace.statusCode(), workspace.body());
+            String path = workspaceRoot + "/" + field(workspace.body(), "id");
+            String adminMember = path + "/members/" + accountId(database, "admin@example.test");
+            String inviteeMember = path + "/members/" + inviteeId;
+            assertEquals(404, get(invitee, port, path + "/member-roles").statusCode());
+            assertTrue(get(owner, port, path + "/member-roles").body().contains("CUSTOM_CONTRIBUTOR"));
+            assertEquals(204, setWorkspaceRole(owner, port, adminMember, "WORKSPACE_MANAGER").statusCode());
+            assertEquals("[]", get(admin, port, path + "/member-roles").body());
+            assertEquals(403, setWorkspaceRole(admin, port, inviteeMember, "CUSTOM_CONTRIBUTOR").statusCode());
+            assertEquals(204, setWorkspaceRole(owner, port, inviteeMember, "CUSTOM_CONTRIBUTOR").statusCode());
+            assertTrue(get(owner, port, path + "/members").body().contains("CUSTOM_CONTRIBUTOR"));
+            String records = path + "/modules/reading_tracker/records";
+            String id = createReadingRecord(invitee, port, records);
+            String privateWorkspace = field(get(owner, port, "/api/v1/me").body(), "personalWorkspaceId");
+            assertEquals(404, get(invitee, port, workspaceRoot + "/" + privateWorkspace).statusCode());
+            assertEquals(204, setWorkspaceRole(owner, port, adminMember, "CUSTOM_CONTRIBUTOR").statusCode());
+            assertEquals(403, putJson(admin, port, role, downgrade).statusCode());
+            assertEquals(204, delete(owner, port, adminMember).statusCode());
+            var updated = putJson(admin, port, role, downgrade);
+            assertEquals(200, updated.statusCode(), updated.body());
+            assertEquals(200, get(invitee, port, records + "/" + id).statusCode());
+            assertEquals(403, post(invitee, port, records, "application/json",
+                    "{\"data\":{\"title\":\"Denied\"}}", csrf(invitee, port)).statusCode());
+            assertEquals(204, delete(owner, port, inviteeMember).statusCode());
+            assertEquals(404, get(invitee, port, records + "/" + id).statusCode());
+            assertEquals(204, delete(admin, port, role + "?revision=1").statusCode());
         }
     }
 

@@ -35,7 +35,7 @@
   font-size: 0.9rem;
 }
 
-.identity-form input {
+.identity-form input:not([type="checkbox"]) {
   background: light-dark(#fff, #17261e);
   border: 1px solid light-dark(#7e9988, #89a698);
   border-radius: 0.5rem;

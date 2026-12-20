@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { listMembers, removeMember, setMemberRole, workspaceError, type WorkspaceMember, type WorkspaceRole } from './api';
+import { listMemberRoles, listMembers, removeMember, setMemberRole, workspaceError, type RoleOption, type WorkspaceMember } from './api';
 
 interface Props {
   workspaceId: string;
@@ -9,20 +9,20 @@ interface Props {
 
 const userIdPattern = '[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}';
 
-function roleLabel(role: WorkspaceRole | null) {
-  if (role === 'WORKSPACE_MANAGER') return 'Manager';
-  if (role === 'WORKSPACE_VIEWER') return 'Viewer';
-  return 'No role';
-}
+const viewerRole = { code: 'WORKSPACE_VIEWER', name: 'Viewer' };
+const managerRole = { code: 'WORKSPACE_MANAGER', name: 'Manager' };
 
 export function WorkspaceMembers({ workspaceId, userId, disabled }: Props) {
   const [members, setMembers] = useState<WorkspaceMember[] | null | undefined>(undefined);
+  const [customRoles, setCustomRoles] = useState<RoleOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const owner = members?.some((member) => member.id === userId && member.owner) ?? false;
   const blocked = disabled || busy;
+  const roleOptions = owner ? [viewerRole, managerRole, ...customRoles] : [viewerRole];
+  const roleLabels = new Map([viewerRole, managerRole, ...customRoles].map((role) => [role.code, role.name]));
 
   async function update(action?: () => Promise<void>, success?: string) {
     setBusy(true);
@@ -30,7 +30,13 @@ export function WorkspaceMembers({ workspaceId, userId, disabled }: Props) {
     setMessage('');
     try {
       if (action) await action();
-      setMembers(await listMembers(workspaceId));
+      const refreshed = await listMembers(workspaceId);
+      setMembers(refreshed);
+      if (refreshed?.some((member) => member.id === userId && member.owner)) {
+        setCustomRoles(await listMemberRoles(workspaceId));
+      } else {
+        setCustomRoles([]);
+      }
       if (success) setMessage(success);
     } catch (cause) {
       setError(workspaceError(cause, 'Could not update the member list. Try again.'));
@@ -44,7 +50,7 @@ export function WorkspaceMembers({ workspaceId, userId, disabled }: Props) {
     const form = event.currentTarget;
     const data = new FormData(form);
     const target = existingId ?? String(data.get('userId') ?? '').trim();
-    const role = data.get('role') === 'WORKSPACE_MANAGER' ? 'WORKSPACE_MANAGER' : 'WORKSPACE_VIEWER';
+    const role = String(data.get('role') ?? '');
     void update(async () => {
       await setMemberRole(workspaceId, target, role);
       if (!existingId) form.reset();
@@ -64,15 +70,16 @@ export function WorkspaceMembers({ workspaceId, userId, disabled }: Props) {
               const mayEdit = !member.owner && member.id !== userId && (owner || member.role !== 'WORKSPACE_MANAGER');
               return (
                 <li key={member.id} className="space-y-2">
-                  <p className="text-sm"><strong>{member.displayName}</strong> · {member.owner ? 'Owner' : roleLabel(member.role)}</p>
+                  <p className="text-sm"><strong>{member.displayName}</strong> · {
+                    member.owner ? 'Owner' : member.role ? roleLabels.get(member.role) ?? member.role : 'No role'
+                  }</p>
                   {mayEdit && (
                     <div className="flex flex-wrap gap-2">
                       {owner && (
                         <form className="flex flex-wrap gap-2" onSubmit={(event) => save(event, member.id)}>
                           <select key={member.role} name="role" className="workspace-select" disabled={blocked}
                             aria-label={'Role for ' + member.displayName} defaultValue={member.role ?? 'WORKSPACE_VIEWER'}>
-                            <option value="WORKSPACE_VIEWER">Viewer</option>
-                            <option value="WORKSPACE_MANAGER">Manager</option>
+                            {roleOptions.map((role) => <option key={role.code} value={role.code}>{role.name}</option>)}
                           </select>
                           <button className="button-secondary" disabled={blocked}>Save role</button>
                         </form>
@@ -102,8 +109,7 @@ export function WorkspaceMembers({ workspaceId, userId, disabled }: Props) {
               spellCheck={false} autoComplete="off" disabled={blocked} />
             <label htmlFor="workspace-member-role">Member role</label>
             <select id="workspace-member-role" name="role" className="workspace-select" disabled={blocked}>
-              <option value="WORKSPACE_VIEWER">Viewer</option>
-              {owner && <option value="WORKSPACE_MANAGER">Manager</option>}
+              {roleOptions.map((role) => <option key={role.code} value={role.code}>{role.name}</option>)}
             </select>
             <button className="button-primary" disabled={blocked}>Add member</button>
           </form>

@@ -41,7 +41,7 @@ class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/me", "/api/v1/me/sessions",
                                 "/api/v1/workspaces", "/api/v1/workspaces/{id}",
-                                "/api/v1/workspaces/{id}/members").authenticated()
+                                "/api/v1/workspaces/{id}/members", "/api/v1/workspaces/{id}/member-roles").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/workspaces").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/workspaces/{id}/members/{userId}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/workspaces/{id}/members/{userId}").authenticated()
@@ -51,6 +51,10 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/{id}/status").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/{id}/global-roles/{role}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/users/{id}/global-roles/{role}").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/roles").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/roles").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/admin/roles/{id}").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/roles/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/modules/{key}/draft", "/api/v1/admin/modules/{key}/releases",
                                 "/api/v1/workspaces/{workspaceId}/modules",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records",
