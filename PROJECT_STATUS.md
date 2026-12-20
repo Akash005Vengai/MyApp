@@ -1,5 +1,11 @@
 # Project status
 
+## Solo release approval in production — 2026-12-20
+
+The operator approved enabling solo approval for the designated publishing Super Admin. Release `86795f8` checks publication authority when a contributor reviews their own release. The opt-in setting records these approvals in release history and the audit log. The local PostgreSQL tests confirmed the designated publisher could approve and apply their own release, and denied self-approval for a Release Reviewer and a second Super Admin. All 11 backend tests, 3 frontend unit tests and 20 Chromium tests passed. npm audit returned zero vulnerabilities, and the cached Trivy scan of the new backend image reported zero high or critical findings.
+
+Production deployed `86795f8` with solo approval enabled after a verified PostgreSQL-only backup. The app rollout took 58 seconds. HTTPS, service health and the scheduled backup timer passed verification. The same PostgreSQL container remained active on schema 16.
+
 ## Schema 16 production deployment — 2026-12-20
 
 After hosted CI passed, the operator approved the maintenance window using local database recovery while off-host storage is pending. At 11:11 IST, LifeOS reopened on backend and gateway `9f87663` and patched PostgreSQL 18.7 Alpine. The cutover took 75 seconds. The fresh pre-cutover database dump passed checksum and full decode. Restored account, role-assignment, record and feedback counts matched, and Flyway applied migration 16.
