@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**Phase 4 started.** Module Studio can compare a saved draft with the active published version before submission. The navigation builder and formal Phase 4 acceptance remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-4-draft-comparison--2026-12-21)
+
 **Phase 3 started.** The archive and restoration increment adds owner-scoped pagination and recovery through the API and User portal. Migration 18 and the authorization, revision and relationship checks passed locally. Configurable record and field-level permissions remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-3-archive-and-restoration--2026-12-21)
 
 **Release submission retries.** Production reuses repeat submissions and filters superseded entries while retaining their history. Reading Tracker version 1 is active. [Deployment verification](PROJECT_STATUS.md#duplicate-release-submissions--2026-12-21)

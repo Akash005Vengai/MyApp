@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import trackerTemplate from '../../../packages/configuration-schemas/examples/reading-tracker.json';
 import { ApiError } from '../api';
-import { fieldTypes, getDraft, listModules, relationshipCardinalities, saveDraft, type Definition, type Entry, type Field, type FieldType, type Module, type ModuleDependency, type Relationship } from './api';
+import { compareDraft, fieldTypeLabels, fieldTypes, getDraft, listModules, relationshipCardinalities, saveDraft, type Definition, type DraftComparison, type Entry, type Field, type FieldType, type Module, type ModuleDependency, type Relationship } from './api';
+import { DraftComparisonView } from './DraftComparison';
 import { readValues, RecordFields } from './RecordFields';
 import { RecordTable } from './RecordTable';
 import { listReleases, submitRelease } from './releasesApi';
@@ -9,9 +10,6 @@ import { listReleases, submitRelease } from './releasesApi';
 const trackerKey = 'reading_tracker';
 const readingTracker = trackerTemplate as Definition;
 const empty: Definition = { name: '', fields: [], form: [], columns: [] };
-const fieldTypesLabels: Record<FieldType, string> = {
-  TEXT: 'Text', DATE: 'Date', INTEGER: 'Whole number', SINGLE_SELECT: 'Select',
-};
 const split = (value: string) => value.split(',').map((part) => part.trim()).filter(Boolean);
 
 export function ModuleStudio({ workspace }: { workspace: string }) {
@@ -24,6 +22,7 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Definition | null>(null);
+  const [comparison, setComparison] = useState<DraftComparison | null>(null);
   const [sample, setSample] = useState<Entry | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -72,8 +71,19 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
       setTableOrder(next.columns.join(', '));
       setDirty(!version);
       setPreview(null);
+      setComparison(null);
       setSample(null);
     });
+  }
+
+  async function showComparison(saved: Module) {
+    setComparison(null);
+    const next = await compareDraft(saved.key);
+    if (!next || next.draft.version !== saved.version || next.draft.revision !== saved.revision) {
+      setError('The saved draft changed. Open the module again to compare the latest draft.');
+      return;
+    }
+    setComparison(next);
   }
 
   function update(next: Definition) {
@@ -132,6 +142,7 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         const saved = await saveDraft(loadedKey, submittedDefinition(), draft);
         setDraft(saved);
         setDirty(false);
+        setComparison(null);
         setNotice('Draft validated and saved.');
       });
     }}>
@@ -150,7 +161,7 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         <label htmlFor={'field-type-' + index}>Field type</label>
         <select id={'field-type-' + index} value={field.type} className="workspace-select"
           onChange={(event) => updateField(index, { type: event.currentTarget.value as FieldType, options: null })}>
-          {fieldTypes.map((type) => <option value={type} key={type}>{fieldTypesLabels[type]}</option>)}
+          {fieldTypes.map((type) => <option value={type} key={type}>{fieldTypeLabels[type]}</option>)}
         </select>
         {field.type === 'SINGLE_SELECT' && <>
           <label htmlFor={'field-options-' + index}>Options, separated by commas</label>
@@ -185,7 +196,7 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
           <label htmlFor={'dependency-type-' + index}>Required field type</label>
           <select id={'dependency-type-' + index} className="workspace-select" value={dependency.type}
             onChange={(event) => updateDependency(index, { type: event.currentTarget.value as FieldType })}>
-            {fieldTypes.map((type) => <option value={type} key={type}>{fieldTypesLabels[type]}</option>)}
+            {fieldTypes.map((type) => <option value={type} key={type}>{fieldTypeLabels[type]}</option>)}
           </select>
           <button type="button" className="button-secondary" onClick={() => update({
             ...definition, dependencies: definition.dependencies?.filter((_, i) => i !== index) ?? [],
@@ -234,12 +245,15 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         ] })}>Add record relationship</button>
       <button type="button" className="button-secondary" disabled={busy} onClick={showPreview}>Preview module</button>
       <button className="button-primary" disabled={busy}>Validate and save draft</button>
+      {draft && !dirty && <button type="button" className="button-secondary" disabled={busy}
+        onClick={() => void run(() => showComparison(draft))}>Compare with published version</button>}
       {draft && !dirty && <button type="button" className="button-primary" disabled={busy}
         onClick={() => void run(async () => {
           await submitRelease(loadedKey, 'PUBLISH', draft);
           setNotice('Draft submitted. Open Releases to review and apply it.');
         })}>Submit for review</button>}
     </form>}
+    {comparison && !dirty && <DraftComparisonView {...comparison} />}
     {preview && <div className="mt-4 rounded-xl border p-3">
       <h4 className="font-medium">Preview · {preview.name}</h4>
       {usingTemplate && <p className="mt-1 text-sm">Try a sample book. It stays in this preview when you save the draft.</p>}

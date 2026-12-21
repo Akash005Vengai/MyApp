@@ -2,6 +2,9 @@ import { mutate, request, requireStatus } from '../api';
 
 export const fieldTypes = ['TEXT', 'DATE', 'INTEGER', 'SINGLE_SELECT'] as const;
 export type FieldType = typeof fieldTypes[number];
+export const fieldTypeLabels: Record<FieldType, string> = {
+  TEXT: 'Text', DATE: 'Date', INTEGER: 'Whole number', SINGLE_SELECT: 'Select',
+};
 export interface Field { id: string; label: string; type: FieldType; required: boolean; options?: string[] | null }
 export interface ModuleDependency { moduleKey: string; fieldId: string; type: FieldType }
 export const relationshipCardinalities = ['ONE_TO_ONE', 'ONE_TO_MANY', 'MANY_TO_ONE', 'MANY_TO_MANY'] as const;
@@ -9,6 +12,7 @@ export type Cardinality = typeof relationshipCardinalities[number];
 export interface Relationship { key: string; label: string; targetModule: string; cardinality: Cardinality; required?: boolean; hierarchical?: boolean }
 export interface Definition { name: string; fields: Field[]; form: string[]; columns: string[]; dependencies?: ModuleDependency[]; relationships?: Relationship[] }
 export interface Module { id: string; key: string; version: number; revision: number; definition: Definition }
+export interface DraftComparison { draft: Module; published: Module | null }
 export type Values = Record<string, string | number | null>;
 export interface Entry { id: string; ownerId?: string; schemaVersion: number; revision: number; data: Values }
 export const recordsPageSize = 20;
@@ -33,6 +37,13 @@ export async function getDraft(key: string): Promise<Module | null> {
   if (response.status === 404) return null;
   requireStatus(response, 200);
   return response.json() as Promise<Module>;
+}
+
+export async function compareDraft(key: string): Promise<DraftComparison | null> {
+  const response = await request(adminPath(key) + '/draft/comparison');
+  if (response.status === 404) return null;
+  requireStatus(response, 200);
+  return response.json() as Promise<DraftComparison>;
 }
 export async function saveDraft(key: string, definition: Definition, draft: Module | null): Promise<Module> {
   const response = await mutate(adminPath(key) + '/draft', {

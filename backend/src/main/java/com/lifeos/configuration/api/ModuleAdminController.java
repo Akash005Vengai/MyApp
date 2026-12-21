@@ -32,6 +32,12 @@ class ModuleAdminController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(catalog.getDraft(identity, key));
     }
 
+    @GetMapping("/draft/comparison")
+    ResponseEntity<ModuleCatalog.DraftComparison> compareDraft(@AuthenticationPrincipal SessionIdentity identity,
+                                                               @PathVariable("key") String key) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(catalog.compareDraft(identity, key));
+    }
+
     @PutMapping("/draft")
     ResponseEntity<ModuleCatalog.Version> draft(@AuthenticationPrincipal SessionIdentity identity,
             @PathVariable("key") String key, @Valid @RequestBody SaveDraft request) {

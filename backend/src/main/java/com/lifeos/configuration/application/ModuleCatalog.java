@@ -102,6 +102,16 @@ public class ModuleCatalog {
         return module(key).flatMap(module -> openDraft(module.id())).orElseThrow(Unavailable::new);
     }
 
+    @Transactional
+    public DraftComparison compareDraft(SessionIdentity identity, String key) {
+        administrator(identity, "module.configure");
+        lockCatalog(false);
+        var module = module(key).orElseThrow(Unavailable::new);
+        var draft = openDraft(module.id()).orElseThrow(Unavailable::new);
+        var published = module.activeVersion() == null ? null : publishedVersion(module.id(), module.activeVersion());
+        return new DraftComparison(draft, published);
+    }
+
     public Version published(String key) {
         return queryVersions("WHERE m.module_key = :key AND d.version = m.active_version")
                 .param("key", key).query(this::mapVersion).optional().orElseThrow(Unavailable::new);
@@ -175,6 +185,8 @@ public class ModuleCatalog {
     record Module(UUID id, Integer activeVersion) {}
 
     public record Version(UUID id, String key, int version, long revision, ModuleDefinition definition) {}
+
+    public record DraftComparison(Version draft, Version published) {}
 
     public static final class Unavailable extends RuntimeException {}
 

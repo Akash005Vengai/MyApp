@@ -12,6 +12,59 @@ async function setup(page, extra = {}) {
   }));
 }
 
+test('Module Studio compares a saved revision with the active definition', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, { canConfigureModules: true });
+  const key = 'reading_tracker';
+  const path = '/api/v1/admin/modules/' + key + '/draft';
+  const definition = {
+    ...readingTracker,
+    fields: readingTracker.fields.map((field) => field.id === 'title' ? { ...field, label: 'Book title' } : field),
+    columns: [...readingTracker.columns].reverse(),
+    dependencies: [{ moduleKey: 'reading_notes', fieldId: 'title', type: 'TEXT' }],
+    relationships: [{ key: 'notes', label: 'Notes', targetModule: 'reading_notes', cardinality: 'ONE_TO_MANY' }],
+  };
+  const draft = { id: 'tracker', key, version: 4, revision: 2, definition };
+  const published = { ...draft, version: 1, revision: 0, definition: readingTracker };
+  let pair = { draft, published };
+  await page.route('**' + path, (route) => route.fulfill({ json: draft }));
+  await page.route('**' + path + '/comparison', (route) => route.fulfill({ json: pair }));
+
+  await page.goto('/admin');
+  const studio = page.getByRole('region', { name: 'Module Studio' });
+  const compare = studio.getByRole('button', { name: 'Compare with published version' });
+  const comparison = studio.getByRole('region', { name: 'Draft comparison' });
+  await studio.getByLabel('Module key').fill(key);
+  await studio.getByRole('button', { name: 'Open module or start draft' }).click();
+  await compare.click();
+  await expect(comparison.getByText('Published version 1 and draft version 4, revision 2')).toBeVisible();
+  await expect(comparison.getByText('Book title', { exact: true })).toBeVisible();
+  await expect(comparison.getByText('Title', { exact: true })).toBeVisible();
+  await expect(comparison.getByText('Table column order')).toBeVisible();
+  await expect(comparison.getByText('Dependency · reading_notes.title')).toBeVisible();
+  await expect(comparison.getByText('Relationship · notes')).toBeVisible();
+  await expect(comparison.getByText('Form field order')).toHaveCount(0);
+  expect(await comparison.evaluate((region) => region.scrollWidth <= region.clientWidth)).toBe(true);
+
+  pair = { draft, published: { ...published, definition } };
+  await compare.click();
+  await expect(comparison.getByText('No configuration changes.')).toBeVisible();
+  pair = { draft, published: null };
+  await compare.click();
+  await expect(comparison.getByText('This module has no published version yet.')).toBeVisible();
+  pair = { draft: { ...draft, revision: 3 }, published };
+  await compare.click();
+  await expect(studio.getByRole('alert')).toContainText('Open the module again');
+  await expect(comparison).toHaveCount(0);
+
+  pair = { draft, published };
+  await compare.click();
+  await expect(comparison).toBeVisible();
+  await studio.getByLabel('Module name').fill('Updated tracker');
+  await expect(compare).toHaveCount(0);
+  await expect(comparison).toHaveCount(0);
+});
+
 test('Reading Tracker preview saves only the template and submits the saved draft for independent review', async ({ page }) => {
   await setup(page, { canConfigureModules: true });
   const writes = [];

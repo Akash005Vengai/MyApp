@@ -56,6 +56,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/roles/{id}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/roles/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/modules/{key}/draft", "/api/v1/admin/modules/{key}/releases",
+                                "/api/v1/admin/modules/{key}/draft/comparison",
                                 "/api/v1/workspaces/{workspaceId}/modules",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}",

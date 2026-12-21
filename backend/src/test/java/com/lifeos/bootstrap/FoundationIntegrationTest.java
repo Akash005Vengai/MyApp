@@ -25,6 +25,7 @@ import org.springframework.boot.web.server.servlet.context.ServletWebServerAppli
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -537,7 +538,10 @@ class FoundationIntegrationTest {
             String otherRoot = "/api/v1/workspaces/" + field(get(other, port, "/api/v1/me").body(), "personalWorkspaceId")
                     + "/modules";
             String records = root + "/reading_tracker/records";
+            String comparison = module + "/draft/comparison";
+            var json = JsonMapper.builder().build();
             assertEquals(403, putJson(reader, port, module + "/draft", createDraft).statusCode());
+            assertEquals(404, get(admin, port, comparison).statusCode());
             String developerRole = "/api/v1/admin/users/" + accountId(database, "invitee@example.test")
                     + "/global-roles/MODULE_DEVELOPER";
             assertEquals(204, putJson(admin, port, developerRole, "{}").statusCode());
@@ -546,6 +550,14 @@ class FoundationIntegrationTest {
             assertTrue(developerProfile.matches("(?s).*\"canConfigureModules\"\\s*:\\s*true.*"));
             assertTrue(developerProfile.matches("(?s).*\"canPublishModules\"\\s*:\\s*false.*"));
             assertEquals(200, putJson(other, port, module + "/draft", createDraft).statusCode());
+            assertEquals(403, get(reader, port, comparison).statusCode());
+            assertEquals(403, get(reviewer, port, comparison).statusCode());
+            var firstComparison = get(other, port, comparison);
+            assertEquals(200, firstComparison.statusCode());
+            assertEquals("no-store", firstComparison.headers().firstValue("Cache-Control").orElseThrow());
+            var firstDraft = json.readTree(firstComparison.body());
+            assertEquals(1, firstDraft.get("draft").get("version").asInt());
+            assertTrue(firstDraft.get("published").isNull());
             assertFalse(get(reader, port, root).body().contains("reading_tracker"));
             var initial = submitRelease(other, port, module, "PUBLISH", 1, 0);
             assertEquals(201, initial.statusCode());
@@ -578,6 +590,7 @@ class FoundationIntegrationTest {
                     "{\"version\":1,\"revision\":0,\"definition\":" + configuration + "}").statusCode());
             assertEquals(409, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
             publishRelease(admin, reviewer, port, module, "PUBLISH", 1, 1);
+            assertEquals(404, get(other, port, comparison).statusCode());
             assertFalse(get(admin, port, module + "/releases").body().contains(release));
             assertTrue(get(reader, port, root).body().contains("reading_tracker"));
 
@@ -607,6 +620,18 @@ class FoundationIntegrationTest {
 
             String additive = configuration.replace("],\"form", ",{\"id\":\"notes\",\"label\":\"Notes\",\"type\":\"TEXT\",\"required\":false}],\"form");
             assertEquals(200, putJson(admin, port, module + "/draft", "{\"definition\":" + additive + "}").statusCode());
+            var comparisonResponse = get(other, port, comparison);
+            assertEquals(200, comparisonResponse.statusCode());
+            var definitions = json.readTree(comparisonResponse.body());
+            assertEquals(2, definitions.get("draft").get("version").asInt());
+            assertEquals(0, definitions.get("draft").get("revision").asLong());
+            assertEquals(1, definitions.get("published").get("version").asInt());
+            assertEquals(1, definitions.get("published").get("revision").asLong());
+            var draftFields = definitions.get("draft").get("definition").get("fields");
+            assertEquals(5, draftFields.size());
+            assertEquals("notes", draftFields.get(4).get("id").asString());
+            assertEquals(json.readTree(configuration).get("fields").size(),
+                    definitions.get("published").get("definition").get("fields").size());
             assertEquals(409, putJson(admin, port, module + "/draft",
                     "{\"version\":1,\"revision\":0,\"definition\":" + configuration + "}").statusCode());
             publishRelease(admin, reviewer, port, module, "PUBLISH", 2, 0);

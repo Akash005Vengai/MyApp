@@ -1,5 +1,13 @@
 # Project status
 
+## Phase 4 draft comparison — 2026-12-21
+
+The first A01 increment adds **Compare with published version** in Admin Studio’s Module Studio. Open a saved draft to see changes to the module name, field definitions, form and table order, dependencies and record relationships. When another editor saves a newer revision, reopen the module before comparing it. `GET /api/v1/admin/modules/{key}/draft/comparison` requires `module.configure` and returns the saved draft and active version from the same catalog snapshot.
+
+Local verification on PostgreSQL 18.7 through schema 18 passed all 11 backend tests, 3 frontend unit tests and 21 Chromium tests. Coverage includes draft access, first publication, newer saved revisions, and the comparison at narrow and desktop widths. Both builds passed. npm audit found zero vulnerabilities, and the cached Trivy scan found zero high or critical vulnerabilities in the backend JAR.
+
+The navigation builder and full Phase 4 acceptance remain open. The last recorded production release is `540c698` on schema 17.
+
 ## Phase 3 archive and restoration — 2026-12-21
 
 This C02 increment adds a paginated archive view and record restoration to the records API and User portal. Record owners need current workspace write permission. The backend checks the archived revision, validates saved values against the published definition, and restores the record and selected required links in one audited transaction. Migration 18 adds an index for archived records by workspace, owner, module and record ID.
