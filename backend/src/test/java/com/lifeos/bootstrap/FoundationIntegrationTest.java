@@ -71,6 +71,14 @@ class FoundationIntegrationTest {
                     assertTrue(status.body().contains("\"available\""));
                     assertEquals(401, get(port, "/api/v1/admin/modules").statusCode());
                     verifyIdentityHttp(port, database, context.getBean(AdminBootstrap.class));
+                    seedDuplicateSubmissions(database, "legacy_applied_duplicate", "PUBLISHED");
+                    seedDuplicateSubmissions(database, "legacy_pending_duplicate", "APPROVED");
+                    seedDuplicateSubmissions(database, "legacy_solo_duplicate", "APPROVED");
+                    database.update("""
+                            UPDATE lifeos.module_releases SET solo_approval = TRUE
+                            WHERE module_id = (SELECT id FROM lifeos.modules WHERE module_key = 'legacy_solo_duplicate')
+                                AND state = 'APPROVED'
+                            """);
                     int managementPort = context.getEnvironment().getRequiredProperty("local.management.port", Integer.class);
                     assertEquals(404, get(port, "/actuator/health").statusCode());
                     assertEquals(200, get(managementPort, "/actuator/health").statusCode());
@@ -97,7 +105,11 @@ class FoundationIntegrationTest {
                     assertEquals(1, database.queryForObject(
                             "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '16' AND success",
                             Integer.class));
+                    assertEquals(1, database.queryForObject(
+                            "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '17' AND success",
+                            Integer.class));
                     assertEquals(0, releaseReviewerPublishGrants(database));
+                    verifyMigratedReleaseHistory(port, retained, database);
                     verifyWorkspaceAccess(port, retained, outsider, database);
                     verifyWorkspaceManagement(port, retained, outsider, database);
                     verifyRecovery(port, retained, outsider, database);
@@ -123,6 +135,71 @@ class FoundationIntegrationTest {
                 JOIN lifeos.permissions p ON p.id = rp.permission_id
                 WHERE r.code = 'RELEASE_ADMIN' AND p.code = 'module.publish'
                 """, Integer.class);
+    }
+
+    private void seedDuplicateSubmissions(JdbcTemplate database, String key, String survivingState) {
+        UUID module = UUID.randomUUID();
+        UUID admin = accountId(database, "admin@example.test");
+        boolean published = "PUBLISHED".equals(survivingState);
+        String definition = """
+                {"name":"Legacy fixture","fields":[{"id":"title","label":"Title","type":"TEXT","required":true}],
+                 "form":["title"],"columns":["title"]}
+                """;
+        database.update("INSERT INTO lifeos.modules (id, module_key, created_by) VALUES (?, ?, ?)", module, key, admin);
+        database.update("""
+                INSERT INTO lifeos.module_versions (module_id, version, definition, published_at)
+                VALUES (?, 1, CAST(? AS jsonb), CASE WHEN ? THEN CURRENT_TIMESTAMP END)
+                """, module, definition, published);
+        if (published) {
+            database.update("UPDATE lifeos.modules SET active_version = 1 WHERE id = ?", module);
+        }
+        database.update("""
+                INSERT INTO lifeos.module_releases (id, module_id, target_version, target_revision,
+                    definition, kind, state, submitted_by, submitted_at, applied_at)
+                SELECT gen_random_uuid(), ?, 1, 0, CAST(? AS jsonb), 'PUBLISH', state, ?,
+                    CURRENT_TIMESTAMP - INTERVAL '1 minute',
+                    CASE WHEN state = 'PUBLISHED' THEN CURRENT_TIMESTAMP END
+                FROM (VALUES ('IN_REVIEW'), (?)) AS duplicate(state)
+                """, module, definition, admin, survivingState);
+    }
+
+    private void verifyMigratedReleaseHistory(int port, HttpClient admin, JdbcTemplate database) throws Exception {
+        assertEquals(4, database.queryForObject("""
+                SELECT count(*) FROM lifeos.module_releases r JOIN lifeos.modules m ON m.id = r.module_id
+                WHERE m.module_key IN ('legacy_applied_duplicate', 'legacy_pending_duplicate')
+                """, Integer.class));
+        assertEquals(2, database.queryForObject("""
+                SELECT count(*) FROM lifeos.module_releases r JOIN lifeos.modules m ON m.id = r.module_id
+                WHERE m.module_key IN ('legacy_applied_duplicate', 'legacy_pending_duplicate') AND r.superseded
+                """, Integer.class));
+        for (var fixture : Map.of("legacy_applied_duplicate", "PUBLISHED",
+                                  "legacy_pending_duplicate", "APPROVED").entrySet()) {
+            String key = fixture.getKey();
+            String module = "/api/v1/admin/modules/" + key;
+            var overview = get(admin, port, module + "/releases");
+            assertEquals(200, overview.statusCode());
+            assertTrue(overview.body().contains("\"state\":\"" + fixture.getValue() + "\""));
+            assertFalse(overview.body().contains("IN_REVIEW"));
+            UUID duplicate = database.queryForObject("""
+                    SELECT r.id FROM lifeos.module_releases r JOIN lifeos.modules m ON m.id = r.module_id
+                    WHERE m.module_key = ? AND r.superseded
+                    """, UUID.class, key);
+            assertEquals(409, releaseAction(admin, port, module, duplicate.toString(), "review",
+                    "{\"decision\":\"CHANGES_REQUESTED\"}").statusCode());
+            if ("APPROVED".equals(fixture.getValue())) {
+                var retry = submitRelease(admin, port, module, "PUBLISH", 1, 0);
+                assertEquals(201, retry.statusCode());
+                assertEquals(field(overview.body(), "id"), field(retry.body(), "id"));
+            }
+        }
+        String solo = "/api/v1/admin/modules/legacy_solo_duplicate";
+        String priorApproval = field(get(admin, port, solo + "/releases").body(), "id");
+        var resubmitted = submitRelease(admin, port, solo, "PUBLISH", 1, 0);
+        assertEquals(201, resubmitted.statusCode());
+        assertTrue(resubmitted.body().contains("\"state\":\"IN_REVIEW\""));
+        assertFalse(get(admin, port, solo + "/releases").body().contains(priorApproval));
+        assertEquals(Boolean.TRUE, database.queryForObject(
+                "SELECT superseded FROM lifeos.module_releases WHERE id = ?", Boolean.class, UUID.fromString(priorApproval)));
     }
 
     private void verifyWorkspaceAccess(int port, HttpClient admin, HttpClient reader, JdbcTemplate database)
@@ -470,6 +547,13 @@ class FoundationIntegrationTest {
             var initial = submitRelease(other, port, module, "PUBLISH", 1, 0);
             assertEquals(201, initial.statusCode());
             String release = field(initial.body(), "id");
+            var retry = submitRelease(other, port, module, "PUBLISH", 1, 0);
+            assertEquals(201, retry.statusCode());
+            assertEquals(release, field(retry.body(), "id"));
+            assertEquals(1, database.queryForObject("""
+                    SELECT count(*) FROM lifeos.audit_events
+                    WHERE action = 'release.submit.PUBLISH' AND resource_id = ?
+                    """, Integer.class, UUID.fromString(release)));
             assertEquals(409, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
             assertEquals(403, releaseAction(reader, port, module, release, "review",
                     "{\"decision\":\"APPROVED\"}").statusCode());
@@ -491,6 +575,7 @@ class FoundationIntegrationTest {
                     "{\"version\":1,\"revision\":0,\"definition\":" + configuration + "}").statusCode());
             assertEquals(409, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
             publishRelease(admin, reviewer, port, module, "PUBLISH", 1, 1);
+            assertFalse(get(admin, port, module + "/releases").body().contains(release));
             assertTrue(get(reader, port, root).body().contains("reading_tracker"));
 
             var invalid = post(reader, port, records, "application/json",

@@ -30,3 +30,7 @@ Role definition endpoints require `role.manage`. Writes require CSRF protection 
 | `GET /api/v1/workspaces/{id}/member-roles` | Returns custom workspace role codes and names to the owner. Delegated managers receive an empty list |
 
 Custom codes start with `CUSTOM_` followed by 1–41 uppercase letters, digits or underscores, starting with a letter. Scope and code are immutable. Invalid permissions or assignment scopes return 400. A duplicate code, stale revision or deletion of an assigned role returns 409. Only workspace owners can assign custom workspace roles through the member endpoint.
+
+## Release submission retries
+
+Submitting the same current proposal again returns its existing pending or usable approved release and ID with HTTP 201. If solo approval has since been disabled, resubmission replaces the earlier solo approval with a fresh review. Applying a release supersedes other open proposals for the module. The release list excludes superseded entries. Their records and audit history are retained, and review or apply requests for them return 409.

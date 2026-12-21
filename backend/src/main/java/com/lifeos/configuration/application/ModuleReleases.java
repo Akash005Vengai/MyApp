@@ -48,7 +48,7 @@ public class ModuleReleases {
         catalog.lockCatalog(false);
         var module = catalog.module(key).orElseThrow(ModuleCatalog.Unavailable::new);
         var releases = database.sql("""
-                SELECT * FROM lifeos.module_releases WHERE module_id = :module
+                SELECT * FROM lifeos.module_releases WHERE module_id = :module AND NOT superseded
                 ORDER BY submitted_at DESC, id LIMIT 30
                 """).param("module", module.id())
                 .query(this::map).list();
@@ -64,6 +64,20 @@ public class ModuleReleases {
         var candidate = candidate(module, kind, version, revision);
         candidate.definition().validate();
         if (kind == Kind.PUBLISH) requireForwardCompatibility(key, module, candidate);
+        var existing = database.sql("""
+                SELECT * FROM lifeos.module_releases
+                WHERE module_id = :module AND kind = :kind
+                    AND base_version IS NOT DISTINCT FROM CAST(:base AS INTEGER)
+                    AND target_version = :target AND target_revision = :revision
+                    AND NOT superseded AND state IN ('IN_REVIEW', 'APPROVED')
+                """).param("module", module.id()).param("kind", kind.name()).param("base", module.activeVersion())
+                .param("target", version).param("revision", revision).query(this::map).optional();
+        if (existing.isPresent()) {
+            Release release = existing.get();
+            if (!release.soloApproval() || allowSoloApproval) return release;
+            database.sql("UPDATE lifeos.module_releases SET superseded = TRUE WHERE id = :id")
+                    .param("id", release.id()).update();
+        }
         var submitted = database.sql("""
                 INSERT INTO lifeos.module_releases
                     (id, module_id, base_version, target_version, target_revision, definition, kind, state, submitted_by)
@@ -144,7 +158,7 @@ public class ModuleReleases {
                 WHERE r.id IN (:ids) ORDER BY m.module_key, r.id
                 """).param("ids", ids).query((row, index) -> new BatchCandidate(row.getString("module_key"),
                         new ModuleCatalog.Module(row.getObject("module_id", UUID.class),
-                                row.getObject("active_version", Integer.class)), map(row, index))).list();
+                                row.getObject("active_version", Integer.class)), mapCurrent(row, index))).list();
         if (releases.size() != ids.size()) throw new ModuleCatalog.Unavailable();
 
         Map<String, ModuleDefinition> changes = new LinkedHashMap<>();
@@ -210,6 +224,10 @@ public class ModuleReleases {
                 UPDATE lifeos.module_releases SET state = 'PUBLISHED', applied_by = :actor, applied_at = CURRENT_TIMESTAMP,
                     batch_id = :batch WHERE id = :id RETURNING *
                 """).param("actor", actor).param("id", release.id()).param("batch", batch).query(this::map).single();
+        database.sql("""
+                UPDATE lifeos.module_releases SET superseded = TRUE
+                WHERE module_id = :module AND NOT superseded AND state IN ('IN_REVIEW', 'APPROVED')
+                """).param("module", release.moduleId()).update();
         event(actor, release.id(), release.kind() == Kind.ROLLBACK ? "release.rollback" : "release.publish");
         return applied;
     }
@@ -301,7 +319,7 @@ public class ModuleReleases {
     private Release release(UUID module, UUID id) {
         return database.sql("SELECT * FROM lifeos.module_releases WHERE module_id = :module AND id = :id")
                 .param("module", module).param("id", id)
-                .query(this::map).optional().orElseThrow(ModuleCatalog.Unavailable::new);
+                .query(this::mapCurrent).optional().orElseThrow(ModuleCatalog.Unavailable::new);
     }
 
     private boolean isContributor(Release release, UUID actor) {
@@ -320,6 +338,11 @@ public class ModuleReleases {
                 row.getObject("submitted_by", UUID.class), row.getObject("submitted_at", OffsetDateTime.class),
                 row.getObject("reviewed_by", UUID.class), row.getString("review_comment"), row.getBoolean("solo_approval"),
                 json.readValue(row.getString("definition"), ModuleDefinition.class), row.getObject("batch_id", UUID.class));
+    }
+
+    private Release mapCurrent(ResultSet row, int index) throws SQLException {
+        if (row.getBoolean("superseded")) throw new ModuleCatalog.Conflict();
+        return map(row, index);
     }
 
     private void event(UUID actor, UUID id, String action) {
