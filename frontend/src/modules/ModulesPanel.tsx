@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
-import { archiveRecord, listModules, listRecords, recordsPageSize, saveRecord, type Entry, type Module } from './api';
+import {
+  archiveRecord, listModules, listRecords, recordsPageSize, restoreRecord, saveRecord,
+  type Entry, type Module, type Relationship,
+} from './api';
 import { readValues, RecordFields } from './RecordFields';
 import { RecordTable } from './RecordTable';
 import { RecordLinks } from './RecordLinks';
@@ -21,6 +24,19 @@ interface WorkspaceContext {
   userId: string;
   personal: boolean;
   writable: boolean;
+}
+
+function selectedLinks(form: HTMLFormElement, required: Relationship[]) {
+  const values = new FormData(form);
+  const links: Record<string, string[]> = {};
+  for (const relationship of required) {
+    const selected = values.get('relationship:' + relationship.key);
+    if (typeof selected !== 'string' || !selected) {
+      throw new Error('Select a target for ' + relationship.label + '.');
+    }
+    links[relationship.key] = [selected];
+  }
+  return links;
 }
 
 export function ModulesPanel({ workspaceLabel, ...context }: WorkspaceContext & { workspaceLabel: string }) {
@@ -65,10 +81,12 @@ export function ModulesPanel({ workspaceLabel, ...context }: WorkspaceContext & 
 function Records({ workspace, userId, personal, writable, module, modules }:
                  WorkspaceContext & { module: Module; modules: Module[] }) {
   const [rows, setRows] = useState<Entry[] | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>();
   const [editor, setEditor] = useState<Entry | 'new' | null>(null);
   const [links, setLinks] = useState<Entry | null>(null);
   const [archive, setArchive] = useState<Entry | null>(null);
+  const [restoring, setRestoring] = useState<Entry | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -89,32 +107,33 @@ function Records({ workspace, userId, personal, writable, module, modules }:
     }
   }
 
-  async function load(after?: string) {
-    const next = await listRecords(workspace, module.key, after);
+  async function load(after?: string, archived = showArchived) {
+    const next = await listRecords(workspace, module.key, after, archived);
     setRows((previous) => after ? [...(previous ?? []), ...next.filter((entry) => !previous?.some((row) => row.id === entry.id))] : next);
     setCursor(next.length === recordsPageSize ? next.at(-1)?.id : undefined);
+    setShowArchived(archived);
+  }
+
+  function openRecords(archived: boolean) {
+    void run(async () => {
+      await load(undefined, archived);
+      setEditor(null);
+      setLinks(null);
+      setArchive(null);
+      setRestoring(null);
+    });
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     let data;
+    let initialLinks;
     try {
       data = readValues(module.definition, event.currentTarget, existing?.data);
+      initialLinks = existing ? {} : selectedLinks(event.currentTarget, required);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Check the record values.');
       return;
-    }
-    const form = new FormData(event.currentTarget);
-    const initialLinks: Record<string, string[]> = {};
-    if (!existing) {
-      for (const relationship of required) {
-        const selected = form.get('relationship:' + relationship.key);
-        if (typeof selected !== 'string' || !selected) {
-          setError('Select a target for ' + relationship.label + '.');
-          return;
-        }
-        initialLinks[relationship.key] = [selected];
-      }
     }
     void run(async () => {
       const saved = await saveRecord(workspace, module.key, data, existing, initialLinks);
@@ -126,19 +145,41 @@ function Records({ workspace, userId, personal, writable, module, modules }:
     });
   }
 
+  function restore(event: FormEvent<HTMLFormElement>, entry: Entry) {
+    event.preventDefault();
+    let initialLinks;
+    try {
+      initialLinks = selectedLinks(event.currentTarget, required);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Check the selected links.');
+      return;
+    }
+    void run(async () => {
+      await restoreRecord(workspace, module.key, entry, initialLinks);
+      setRows((previous) => previous?.filter((row) => row.id !== entry.id) ?? null);
+      setRestoring(null);
+      setNotice('Record restored.');
+    });
+  }
+
+  const requiredTargets = required.map((relationship) => <RequiredLinkField key={relationship.key} workspace={workspace}
+    relationship={relationship} module={modules.find((item) => item.key === relationship.targetModule)} />);
+
   return <div className="mt-4">
     <h4 className="font-semibold">{module.definition.name}</h4>
     <div className="my-2 flex flex-wrap gap-2">
-      <button type="button" className="button-secondary" disabled={busy} onClick={() => void run(() => load())}>
-        {rows ? 'Refresh records' : 'View records'}
+      <button type="button" className="button-secondary" disabled={busy}
+        onClick={() => showArchived ? openRecords(true) : void run(() => load())}>
+        {showArchived ? 'Refresh archived records' : rows ? 'Refresh records' : 'View records'}
       </button>
-      {writable && <button type="button" className="button-primary" disabled={busy}
+      {writable && <button type="button" className="button-secondary" disabled={busy}
+        onClick={() => openRecords(!showArchived)}>{showArchived ? 'View active records' : 'View archived records'}</button>}
+      {writable && !showArchived && <button type="button" className="button-primary" disabled={busy}
         onClick={() => { setArchive(null); setLinks(null); setEditor('new'); }}>New record</button>}
     </div>
     {editor && <form key={existing?.id ?? 'new'} className="identity-form" onSubmit={save}>
       <RecordFields definition={module.definition} values={existing?.data} disabled={busy} />
-      {!existing && required.map((relationship) => <RequiredLinkField key={relationship.key} workspace={workspace}
-        relationship={relationship} module={modules.find((item) => item.key === relationship.targetModule)} />)}
+      {!existing && requiredTargets}
       <button className="button-primary" disabled={busy}>Save record</button>
       <button type="button" className="button-secondary" disabled={busy} onClick={() => setEditor(null)}>Cancel edit</button>
     </form>}
@@ -154,9 +195,17 @@ function Records({ workspace, userId, personal, writable, module, modules }:
       })}>Confirm archive</button>
       <button type="button" className="button-secondary ml-2" disabled={busy} onClick={() => setArchive(null)}>Cancel</button>
     </div>}
-    {rows?.length === 0 && <p className="text-sm">No active records.</p>}
+    {restoring && <form key={restoring.id} className="identity-form my-3" aria-label="Restore record"
+      onSubmit={(event) => restore(event, restoring)}>
+      {requiredTargets}
+      <button className="button-primary" disabled={busy}>Confirm restore</button>
+      <button type="button" className="button-secondary" disabled={busy} onClick={() => setRestoring(null)}>Cancel</button>
+    </form>}
+    {rows?.length === 0 && <p className="text-sm">{showArchived ? 'No archived records.' : 'No active records.'}</p>}
     {rows && rows.length > 0 && <RecordTable definition={module.definition} rows={rows} actions={(row) => (
-      <div className="flex flex-wrap gap-2">
+      showArchived ? (
+        <button type="button" className="button-secondary" disabled={busy} onClick={() => setRestoring(row)}>Restore</button>
+      ) : <div className="flex flex-wrap gap-2">
         {mayEdit(row) && <>
           <button type="button" className="button-secondary" disabled={busy}
             onClick={() => { setArchive(null); setLinks(null); setEditor(row); }}>Edit</button>

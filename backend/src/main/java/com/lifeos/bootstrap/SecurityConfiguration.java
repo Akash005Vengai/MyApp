@@ -70,7 +70,8 @@ class SecurityConfiguration {
                                 "/api/v1/admin/modules/{key}/releases/{id}/review",
                                 "/api/v1/admin/modules/{key}/releases/{id}/apply", "/api/v1/admin/module-release-batches",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records",
-                                "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}/archive").authenticated()
+                                "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}/archive",
+                                "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}/restore").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/feedback", "/api/v1/admin/feedback").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/feedback").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/feedback/{id}/status").authenticated()

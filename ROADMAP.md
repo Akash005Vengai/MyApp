@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**Phase 3 started.** The archive and restoration increment adds owner-scoped pagination and recovery through the API and User portal. Migration 18 and the authorization, revision and relationship checks passed locally. Configurable record and field-level permissions remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-3-archive-and-restoration--2026-12-21)
+
 **Release submission retries.** Production reuses repeat submissions and filters superseded entries while retaining their history. Reading Tracker version 1 is active. [Deployment verification](PROJECT_STATUS.md#duplicate-release-submissions--2026-12-21)
 
 **Solo release approval.** Production now permits the designated publishing Super Admin to approve and apply their own release. Solo approvals are audited. The Reading Tracker walkthrough can proceed after the publisher applies the existing release. [Production status](PROJECT_STATUS.md#solo-release-approval-in-production--2026-12-20)

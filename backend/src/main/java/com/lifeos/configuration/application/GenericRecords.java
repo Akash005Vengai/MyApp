@@ -9,15 +9,17 @@ import com.lifeos.identity.application.SessionIdentity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class GenericRecords {
-    private static final String SCOPE = """
+    private static final String OWNER_SCOPE = """
             WHERE workspace_id = :workspace AND owner_id = :owner AND module_id = :module
-              AND archived_at IS NULL
             """;
+    private static final String SCOPE = OWNER_SCOPE + " AND archived_at IS NULL";
+    private static final String ARCHIVED_SCOPE = OWNER_SCOPE + " AND archived_at IS NOT NULL";
     private static final String READ_SCOPE = """
             WHERE workspace_id = :workspace AND (NOT :personal OR owner_id = :owner) AND module_id = :module
               AND archived_at IS NULL
@@ -48,10 +50,10 @@ public class GenericRecords {
     }
 
     @Transactional
-    public List<Entry> list(SessionIdentity identity, UUID workspace, String key, UUID after, int limit) {
-        var actor = access.read(identity, workspace);
+    public List<Entry> list(SessionIdentity identity, UUID workspace, String key, UUID after, int limit, boolean archived) {
+        var actor = archived ? access.readWritable(identity, workspace) : access.read(identity, workspace);
         var module = catalog.published(key);
-        return scope("SELECT " + COLUMNS + " FROM lifeos.records " + READ_SCOPE
+        return scope("SELECT " + COLUMNS + " FROM lifeos.records " + (archived ? ARCHIVED_SCOPE : READ_SCOPE)
                 + " AND (CAST(:after AS UUID) IS NULL OR id > CAST(:after AS UUID)) ORDER BY id LIMIT :limit",
                 workspace, actor.actor(), module.id()).param("personal", actor.personal()).param("after", after).param("limit", limit)
                 .query(this::entry).list();
@@ -116,6 +118,28 @@ public class GenericRecords {
         int unlinked = relationships.detachForArchive(workspace, id);
         if (unlinked != 0) audit(owner, workspace, "record.links.detach", id);
         audit(owner, workspace, "record.archive", id);
+    }
+
+    @Transactional
+    public Entry restore(SessionIdentity identity, UUID workspace, String key, UUID id, long revision,
+                         Map<String, List<UUID>> links) {
+        var actor = access.write(identity, workspace);
+        UUID owner = actor.actor();
+        catalog.lockCatalog(false);
+        var module = catalog.published(key);
+        var archived = scope("SELECT " + COLUMNS + " FROM lifeos.records " + ARCHIVED_SCOPE + " AND id = :id FOR UPDATE",
+                workspace, owner, module.id()).param("id", id).query(this::entry)
+                .optional().orElseThrow(ModuleCatalog.Unavailable::new);
+        if (archived.revision() != revision) throw new ModuleCatalog.Conflict();
+        module.definition().validateRecord(json.convertValue(archived.data(), new TypeReference<Map<String, Object>>() {}));
+        var restored = scope("""
+                UPDATE lifeos.records SET archived_at = NULL, schema_version = :version,
+                    revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+                """ + ARCHIVED_SCOPE + " AND id = :id RETURNING " + COLUMNS, workspace, owner, module.id())
+                .param("id", id).param("version", module.version()).query(this::entry).single();
+        relationships.initialize(actor, workspace, module, id, links);
+        audit(owner, workspace, "record.restore", id);
+        return restored;
     }
 
     private void current(UUID workspace, UUID owner, UUID module, UUID id, long revision) {

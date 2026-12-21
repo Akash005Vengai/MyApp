@@ -42,10 +42,11 @@ class ModuleRecordsController {
     ResponseEntity<List<GenericRecords.Entry>> list(@AuthenticationPrincipal SessionIdentity identity,
             @PathVariable("workspaceId") UUID workspace, @PathVariable("key") String key,
             @RequestParam(name = "after", required = false) UUID after,
-            @RequestParam(name = "limit", defaultValue = "50") int limit) {
+            @RequestParam(name = "limit", defaultValue = "50") int limit,
+            @RequestParam(name = "archived", defaultValue = "false") boolean archived) {
         if (limit < 1 || limit > 100) return ResponseEntity.badRequest().build();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(records.list(identity, workspace, key, after, limit));
+                .body(records.list(identity, workspace, key, after, limit, archived));
     }
 
     @GetMapping("/{key}/records/{id}")
@@ -78,9 +79,19 @@ class ModuleRecordsController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{key}/records/{id}/restore")
+    ResponseEntity<GenericRecords.Entry> restore(@AuthenticationPrincipal SessionIdentity identity,
+            @PathVariable("workspaceId") UUID workspace, @PathVariable("key") String key,
+            @PathVariable("id") UUID id, @Valid @RequestBody RecordRestore request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(records.restore(identity, workspace, key, id, request.revision(), request.links()));
+    }
+
     record RecordData(@NotNull Map<String, Object> data, Map<String, List<UUID>> links) {}
 
     record RecordUpdate(@NotNull @PositiveOrZero Long revision, @NotNull Map<String, Object> data) {}
+
+    record RecordRestore(@NotNull @PositiveOrZero Long revision, Map<String, List<UUID>> links) {}
 
     record Revision(@NotNull @PositiveOrZero Long revision) {}
 }

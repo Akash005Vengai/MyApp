@@ -1,5 +1,13 @@
 # Project status
 
+## Phase 3 archive and restoration — 2026-12-21
+
+This C02 increment adds a paginated archive view and record restoration to the records API and User portal. Record owners need current workspace write permission. The backend checks the archived revision, validates saved values against the published definition, and restores the record and selected required links in one audited transaction. Migration 18 adds an index for archived records by workspace, owner, module and record ID.
+
+Verification passed against PostgreSQL 18.7 through schema 18. Tests covered ownership and workspace boundaries, stale revisions, concurrent restore requests, recovery of saved values, and rollback when required links could not be restored. All 11 backend tests, 3 frontend unit tests and 20 Chromium tests passed. The frontend built, npm audit reported zero vulnerabilities, and the cached Trivy scan reported zero high or critical findings in the packaged backend JAR.
+
+The increment is verified locally. The last recorded production release is `540c698` on schema 17. Configurable record and field-level permissions and the remaining C01 and C02 acceptance checks are open.
+
 ## Duplicate release submissions — 2026-12-21
 
 Reading Tracker version 1 was active with a second, identical submission left in review. Release `540c698` reuses an existing pending or usable approved submission and excludes superseded entries from the release list. Migration 17 keeps the original release and audit records and enforces one open submission per proposal. Real PostgreSQL tests covered legacy duplicates, repeated submissions, the expiry of other open proposals after publication, and resubmission after solo approval is disabled. All 11 backend tests, 3 frontend unit tests and 20 Chromium tests passed. npm audit reported zero vulnerabilities. The cached Trivy scan reported zero high or critical findings in the tested backend image.

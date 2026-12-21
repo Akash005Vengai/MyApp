@@ -125,6 +125,7 @@ test('admin configures and previews a module and the user form follows the publi
     return route.fulfill({ json: release });
   });
   const records = modules + '/reading_tracker/records';
+  let archived = false;
   await page.route('**' + records, (route) => {
     record = { id: 'book', schemaVersion: 1, revision: 0, data: route.request().postDataJSON().data };
     expect(record.data).toEqual({ title: 'Dune', finished_on: '2026-12-13', pages: 412, status: 'Finished' });
@@ -138,7 +139,19 @@ test('admin configures and previews a module and the user form follows the publi
   });
   await page.route('**' + records + '/book/archive', (route) => {
     expect(route.request().postDataJSON()).toEqual({ revision: 1 });
+    archived = true;
+    record = { ...record, revision: 2 };
     return route.fulfill({ status: 204 });
+  });
+  await page.route('**' + records + '?limit=20&archived=true', (route) =>
+    route.fulfill({ json: archived ? [record] : [] }));
+  await page.route('**' + records + '?limit=20', (route) =>
+    route.fulfill({ json: !archived && record ? [record] : [] }));
+  await page.route('**' + records + '/book/restore', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ revision: 2 });
+    archived = false;
+    record = { ...record, revision: 3 };
+    return route.fulfill({ json: record });
   });
 
   await page.goto('/admin');
@@ -196,6 +209,15 @@ test('admin configures and previews a module and the user form follows the publi
   await user.getByRole('button', { name: 'Archive', exact: true }).click();
   await user.getByRole('button', { name: 'Confirm archive' }).click();
   await expect(user.getByText('Record archived.')).toBeVisible();
+  await user.getByRole('button', { name: 'View archived records' }).click();
+  await expect(user.getByRole('cell', { name: 'Dune Messiah' })).toBeVisible();
+  await expect(user.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await user.getByRole('button', { name: 'Restore', exact: true }).click();
+  await user.getByRole('button', { name: 'Confirm restore' }).click();
+  await expect(user.getByText('Record restored.')).toBeVisible();
+  await expect(user.getByText('No archived records.')).toBeVisible();
+  await user.getByRole('button', { name: 'View active records' }).click();
+  await expect(user.getByRole('cell', { name: 'Dune Messiah' })).toBeVisible();
 });
 
 test('private feedback is submitted, reviewed and refreshed by the creator', async ({ page }) => {

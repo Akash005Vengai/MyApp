@@ -40,9 +40,10 @@ export async function saveDraft(key: string, definition: Definition, draft: Modu
   }, 200, 'PUT');
   return response.json() as Promise<Module>;
 }
-export async function listRecords(workspace: string, key: string, after?: string): Promise<Entry[]> {
+export async function listRecords(workspace: string, key: string, after?: string, archived = false): Promise<Entry[]> {
   const query = new URLSearchParams({ limit: String(recordsPageSize) });
   if (after) query.set('after', after);
+  if (archived) query.set('archived', 'true');
   const response = await request(recordsPath(workspace, key) + '?' + query);
   requireStatus(response, 200);
   return response.json() as Promise<Entry[]>;
@@ -57,6 +58,11 @@ export async function saveRecord(workspace: string, key: string, data: Values, e
 export async function archiveRecord(workspace: string, key: string, entry: Entry): Promise<void> {
   await mutate(recordsPath(workspace, key) + '/' + encodeURIComponent(entry.id) + '/archive',
     { revision: entry.revision }, 204);
+}
+
+export async function restoreRecord(workspace: string, key: string, entry: Entry, links: Record<string, string[]>): Promise<void> {
+  await mutate(recordsPath(workspace, key) + '/' + encodeURIComponent(entry.id) + '/restore',
+    { revision: entry.revision, ...(Object.keys(links).length ? { links } : {}) }, 200);
 }
 
 function relationshipPath(workspace: string, module: string, source: string, key: string) {

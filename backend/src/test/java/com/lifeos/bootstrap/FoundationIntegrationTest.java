@@ -108,6 +108,9 @@ class FoundationIntegrationTest {
                     assertEquals(1, database.queryForObject(
                             "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '17' AND success",
                             Integer.class));
+                    assertEquals(1, database.queryForObject(
+                            "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '18' AND success",
+                            Integer.class));
                     assertEquals(0, releaseReviewerPublishGrants(database));
                     verifyMigratedReleaseHistory(port, retained, database);
                     verifyWorkspaceAccess(port, retained, outsider, database);
@@ -634,6 +637,7 @@ class FoundationIntegrationTest {
             assertEquals(204, post(reader, port, records + "/" + entry + "/archive", "application/json",
                     "{\"revision\":1}", csrf(reader, port)).statusCode());
             assertEquals(404, get(reader, port, records + "/" + entry).statusCode());
+            verifyArchivedRecord(port, reader, other, database, records, entry);
             assertEquals(200, putJson(admin, port, module + "/draft", createDraft).statusCode());
             assertEquals(422, submitRelease(admin, port, module, "PUBLISH", 3, 0).statusCode());
             var incompatible = submitRelease(admin, port, module, "ROLLBACK", 1, 1);
@@ -664,6 +668,42 @@ class FoundationIntegrationTest {
             verifyRecordRelationships(port, admin, reviewer, reader, other, root, otherRoot, configuration);
             verifySharedRequiredHierarchy(port, admin, reviewer, reader, other, database, configuration);
         }
+    }
+
+    private void verifyArchivedRecord(int port, HttpClient owner, HttpClient other, JdbcTemplate database,
+                                      String records, String entry) throws Exception {
+        String path = records + "/" + entry;
+        String archive = records + "?archived=true&limit=1";
+        var listed = get(owner, port, archive);
+        assertEquals(200, listed.statusCode());
+        assertEquals(entry, field(listed.body(), "id"));
+        assertEquals("[]", get(owner, port, archive + "&after=" + entry).body());
+        assertEquals(404, get(other, port, archive).statusCode());
+        assertEquals(404, post(other, port, path + "/restore", "application/json",
+                "{\"revision\":2}", csrf(other, port)).statusCode());
+        assertEquals(409, post(owner, port, path + "/restore", "application/json",
+                "{\"revision\":1}", csrf(owner, port)).statusCode());
+
+        var restore = HttpRequest.newBuilder(uri(port, path + "/restore")).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json").header("X-CSRF-TOKEN", csrf(owner, port))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"revision\":2}")).build();
+        var first = owner.sendAsync(restore, HttpResponse.BodyHandlers.ofString());
+        var second = owner.sendAsync(restore, HttpResponse.BodyHandlers.ofString());
+        int firstStatus = first.get().statusCode();
+        int secondStatus = second.get().statusCode();
+        assertEquals(200, Math.min(firstStatus, secondStatus));
+        assertEquals(404, Math.max(firstStatus, secondStatus));
+        assertEquals("[]", get(owner, port, archive).body());
+        var active = get(owner, port, path);
+        assertEquals(200, active.statusCode());
+        assertTrue(active.body().contains("Revisit"));
+        assertEquals(3L, database.queryForObject("SELECT revision FROM lifeos.records WHERE id = ?",
+                Long.class, UUID.fromString(entry)));
+        assertEquals(1, database.queryForObject("""
+                SELECT count(*) FROM lifeos.audit_events WHERE action = 'record.restore' AND resource_id = ?
+                """, Integer.class, UUID.fromString(entry)));
+        assertEquals(204, post(owner, port, path + "/archive", "application/json",
+                "{\"revision\":3}", csrf(owner, port)).statusCode());
     }
 
     private void verifyModuleDependencies(int port, HttpClient admin, HttpClient reviewer,
@@ -802,6 +842,25 @@ class FoundationIntegrationTest {
         assertEquals(204, post(admin, port, books + "/" + firstBook + "/archive", "application/json",
                 "{\"revision\":0}", csrf(admin, port)).statusCode());
         assertTrue(get(viewer, port, parentLinks + "book").body().contains(secondBook));
+
+        String archivedNode = nodes + "/" + another;
+        assertEquals(204, post(owner, port, archivedNode + "/archive", "application/json",
+                "{\"revision\":0}", csrf(owner, port)).statusCode());
+        assertEquals("[]", get(admin, port, nodes + "?archived=true").body());
+        assertEquals(403, get(viewer, port, nodes + "?archived=true").statusCode());
+        assertEquals(404, post(admin, port, archivedNode + "/restore", "application/json",
+                "{\"revision\":1}", csrf(admin, port)).statusCode());
+        assertEquals(403, post(viewer, port, archivedNode + "/restore", "application/json",
+                "{\"revision\":1}", csrf(viewer, port)).statusCode());
+        assertEquals(422, post(owner, port, archivedNode + "/restore", "application/json",
+                "{\"revision\":1}", csrf(owner, port)).statusCode());
+        assertEquals(404, post(owner, port, archivedNode + "/restore", "application/json",
+                "{\"revision\":1,\"links\":{\"book\":[\"" + firstBook + "\"]}}", csrf(owner, port)).statusCode());
+        assertTrue(get(owner, port, nodes + "?archived=true").body().contains(another));
+        assertEquals(404, get(owner, port, archivedNode).statusCode());
+        assertEquals(200, post(owner, port, archivedNode + "/restore", "application/json",
+                "{\"revision\":1,\"links\":{\"book\":[\"" + secondBook + "\"]}}", csrf(owner, port)).statusCode());
+        assertTrue(get(viewer, port, archivedNode + "/relationships/book").body().contains(secondBook));
 
         String extraRequired = draft.replace("\"relationships\":[", """
                 "relationships":[{"key":"other_book","label":"Other book","targetModule":"relationship_target",

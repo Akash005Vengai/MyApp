@@ -46,6 +46,10 @@ class RecordAccess {
                 ) FOR NO KEY UPDATE OF w
                 """).param("workspace", workspace).param("email", identity.getUsername()).param("version", identity.authVersion())
                 .query(UUID.class).optional().orElseThrow(ModuleCatalog.Unavailable::new);
+        return readWritable(identity, workspace);
+    }
+
+    Access readWritable(SessionIdentity identity, UUID workspace) {
         Access access = read(identity, workspace);
         if (!access.writable()) throw new AccessDeniedException("Workspace record writes are unavailable");
         return access;

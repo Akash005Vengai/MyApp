@@ -34,3 +34,9 @@ Custom codes start with `CUSTOM_` followed by 1–41 uppercase letters, digits o
 ## Release submission retries
 
 Submitting the same current proposal again returns its existing pending or usable approved release and ID with HTTP 201. If solo approval has since been disabled, resubmission replaces the earlier solo approval with a fresh review. Applying a release supersedes other open proposals for the module. The release list excludes superseded entries. Their records and audit history are retained, and review or apply requests for them return 409.
+
+## Archived records and restoration
+
+Use `GET /api/v1/workspaces/{workspaceId}/modules/{key}/records?archived=true` to page through your own archived records in a workspace where you can write records. The existing `limit` and `after` parameters apply. Send `POST /{key}/records/{id}/restore` under the same workspace and module scope with the archived record's current `revision` and a `links` object if the published definition requires targets. Each relationship key maps to a list of active target record IDs.
+
+Restoration checks ownership, validates the saved values against the published definition, and returns HTTP 200 with the active record and its new revision. Required links and the record are restored in one transaction. A stale archived revision returns 409. A missing, foreign, or already active record returns 404. An incomplete required link selection returns 422.
