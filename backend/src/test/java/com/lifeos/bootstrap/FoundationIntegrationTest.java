@@ -603,6 +603,15 @@ class FoundationIntegrationTest {
             String entry = field(created.body(), "id");
             assertEquals(404, get(other, port, records + "/" + entry).statusCode());
             assertEquals(404, get(other, port, otherRoot + "/reading_tracker/records/" + entry).statusCode());
+            var found = get(reader, port, records + "?q=%20BOOk%20&limit=1");
+            assertEquals(200, found.statusCode());
+            assertEquals(entry, field(found.body(), "id"));
+            assertEquals(entry, field(get(reader, port, records + "?q=reading").body(), "id"));
+            assertEquals("[]", get(reader, port, records + "?q=%25").body());
+            assertEquals("[]", get(reader, port, records + "?q=70").body());
+            assertEquals(400, get(reader, port, records + "?q=" + "x".repeat(121)).statusCode());
+            assertEquals(404, get(other, port, records + "?q=book").statusCode());
+            assertEquals("[]", get(other, port, otherRoot + "/reading_tracker/records?q=book").body());
 
             var submitted = post(reader, port, "/api/v1/feedback", "application/json",
                     "{\"title\":\"Add notes\",\"description\":\"An optional reading journal\"}", csrf(reader, port));
@@ -657,6 +666,7 @@ class FoundationIntegrationTest {
             assertEquals(200, get(reader, port, records + "/" + entry).statusCode());
             assertEquals(200, putJson(reader, port, records + "/" + entry,
                     "{\"revision\":0,\"data\":{\"title\":\"Book\",\"status\":\"Finished\",\"notes\":\"Revisit\"}}").statusCode());
+            assertEquals("[]", get(reader, port, records + "?q=Revisit").body());
             assertEquals(409, post(reader, port, records + "/" + entry + "/archive", "application/json",
                     "{\"revision\":0}", csrf(reader, port)).statusCode());
             assertEquals(204, post(reader, port, records + "/" + entry + "/archive", "application/json",
@@ -702,6 +712,9 @@ class FoundationIntegrationTest {
         var listed = get(owner, port, archive);
         assertEquals(200, listed.statusCode());
         assertEquals(entry, field(listed.body(), "id"));
+        assertEquals(entry, field(get(owner, port, archive + "&q=book").body(), "id"));
+        assertEquals("[]", get(owner, port, records + "?q=book").body());
+        assertEquals("[]", get(owner, port, archive + "&q=reading").body());
         assertEquals("[]", get(owner, port, archive + "&after=" + entry).body());
         assertEquals(404, get(other, port, archive).statusCode());
         assertEquals(404, post(other, port, path + "/restore", "application/json",
@@ -842,6 +855,11 @@ class FoundationIntegrationTest {
         String books = root + "/relationship_target/records";
         String firstBook = createReadingRecord(admin, port, books);
         String secondBook = createReadingRecord(admin, port, books);
+        String query = books + "?q=book&limit=1";
+        String firstPage = field(get(viewer, port, query).body(), "id");
+        String secondPage = field(get(viewer, port, query + "&after=" + firstPage).body(), "id");
+        assertEquals(java.util.Set.of(firstBook, secondBook), java.util.Set.of(firstPage, secondPage));
+        assertEquals("[]", get(viewer, port, query + "&after=" + secondPage).body());
         String unlinked = "{\"data\":{\"title\":\"Unlinked\",\"status\":\"Reading\"}}";
         assertEquals(422, post(owner, port, nodes, "application/json", unlinked, csrf(owner, port)).statusCode());
         assertEquals("[]", get(owner, port, nodes).body());
@@ -871,8 +889,8 @@ class FoundationIntegrationTest {
         String archivedNode = nodes + "/" + another;
         assertEquals(204, post(owner, port, archivedNode + "/archive", "application/json",
                 "{\"revision\":0}", csrf(owner, port)).statusCode());
-        assertEquals("[]", get(admin, port, nodes + "?archived=true").body());
-        assertEquals(403, get(viewer, port, nodes + "?archived=true").statusCode());
+        assertEquals("[]", get(admin, port, nodes + "?archived=true&q=node").body());
+        assertEquals(403, get(viewer, port, nodes + "?archived=true&q=node").statusCode());
         assertEquals(404, post(admin, port, archivedNode + "/restore", "application/json",
                 "{\"revision\":1}", csrf(admin, port)).statusCode());
         assertEquals(403, post(viewer, port, archivedNode + "/restore", "application/json",

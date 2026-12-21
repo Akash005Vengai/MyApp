@@ -1,5 +1,13 @@
 # Project status
 
+## Phase 5 record search — 2026-12-21
+
+The first U01 increment adds **Search records** to the User portal for modules with text or select columns. The records API accepts an optional `q` of up to 120 characters and matches it as a case-insensitive substring in those published table columns before pagination. Search works in the active and archive views under their existing workspace and ownership rules.
+
+Both builds passed locally, along with 11 backend tests on PostgreSQL 18.7 through schema 18, 3 frontend unit tests and 22 Chromium tests. The tests covered literal matching, visible columns, pagination, workspace and archive access, and keyboard search. The search controls were checked at phone and desktop widths. npm audit found zero vulnerabilities, and the cached Trivy scan found zero high or critical vulnerabilities in the backend JAR.
+
+The last recorded production release is `540c698` on schema 17. Search performance on large workspaces, field filters, personal preferences, installable PWA support, and the full two-user feedback-to-publication walkthrough remain open.
+
 ## Phase 4 draft comparison — 2026-12-21
 
 The first A01 increment adds **Compare with published version** in Admin Studio’s Module Studio. Open a saved draft to see changes to the module name, field definitions, form and table order, dependencies and record relationships. When another editor saves a newer revision, reopen the module before comparing it. `GET /api/v1/admin/modules/{key}/draft/comparison` requires `module.configure` and returns the saved draft and active version from the same catalog snapshot.

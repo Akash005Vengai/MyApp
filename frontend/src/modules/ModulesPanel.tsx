@@ -83,6 +83,8 @@ function Records({ workspace, userId, personal, writable, module, modules }:
   const [rows, setRows] = useState<Entry[] | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>();
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
   const [editor, setEditor] = useState<Entry | 'new' | null>(null);
   const [links, setLinks] = useState<Entry | null>(null);
   const [archive, setArchive] = useState<Entry | null>(null);
@@ -91,6 +93,8 @@ function Records({ workspace, userId, personal, writable, module, modules }:
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const required = module.definition.relationships?.filter((relation) => relation.required) ?? [];
+  const searchable = module.definition.fields.some((field) =>
+    (field.type === 'TEXT' || field.type === 'SINGLE_SELECT') && module.definition.columns.includes(field.id));
   const mayEdit = (entry: Entry) => writable && (personal || entry.ownerId === userId);
   const existing = editor === null || editor === 'new' ? undefined : editor;
 
@@ -107,16 +111,17 @@ function Records({ workspace, userId, personal, writable, module, modules }:
     }
   }
 
-  async function load(after?: string, archived = showArchived) {
-    const next = await listRecords(workspace, module.key, after, archived);
+  async function load(after?: string, archived = showArchived, query = search) {
+    const next = await listRecords(workspace, module.key, after, archived, query);
     setRows((previous) => after ? [...(previous ?? []), ...next.filter((entry) => !previous?.some((row) => row.id === entry.id))] : next);
     setCursor(next.length === recordsPageSize ? next.at(-1)?.id : undefined);
     setShowArchived(archived);
+    setSearch(query);
   }
 
-  function openRecords(archived: boolean) {
+  function openRecords(archived: boolean, query = search) {
     void run(async () => {
-      await load(undefined, archived);
+      await load(undefined, archived, query);
       setEditor(null);
       setLinks(null);
       setArchive(null);
@@ -137,11 +142,17 @@ function Records({ workspace, userId, personal, writable, module, modules }:
     }
     void run(async () => {
       const saved = await saveRecord(workspace, module.key, data, existing, initialLinks);
+      setEditor(null);
+      setNotice('Record saved.');
+      if (search) {
+        setRows(null);
+        setCursor(undefined);
+        await load();
+        return;
+      }
       setRows((previous) => existing
         ? previous?.map((row) => row.id === saved.id ? saved : row) ?? null
         : [saved, ...(previous ?? [])]);
-      setEditor(null);
-      setNotice('Record saved.');
     });
   }
 
@@ -167,6 +178,19 @@ function Records({ workspace, userId, personal, writable, module, modules }:
 
   return <div className="mt-4">
     <h4 className="font-semibold">{module.definition.name}</h4>
+    {searchable && <form className="identity-form my-3" role="search" aria-label="Module records"
+      onSubmit={(event) => { event.preventDefault(); openRecords(showArchived, searchInput.trim()); }}>
+      <label htmlFor="record-search">Search records</label>
+      <div className="flex flex-wrap gap-2">
+        <input id="record-search" className="flex-[1_1_10rem]" type="search" maxLength={120} value={searchInput}
+          onChange={(event) => setSearchInput(event.currentTarget.value)} disabled={busy} />
+        <button className="button-secondary" disabled={busy}>Search</button>
+        {search && <button type="button" className="button-secondary" disabled={busy} onClick={() => {
+          setSearchInput('');
+          openRecords(showArchived, '');
+        }}>Clear search</button>}
+      </div>
+    </form>}
     <div className="my-2 flex flex-wrap gap-2">
       <button type="button" className="button-secondary" disabled={busy}
         onClick={() => showArchived ? openRecords(true) : void run(() => load())}>
@@ -201,7 +225,10 @@ function Records({ workspace, userId, personal, writable, module, modules }:
       <button className="button-primary" disabled={busy}>Confirm restore</button>
       <button type="button" className="button-secondary" disabled={busy} onClick={() => setRestoring(null)}>Cancel</button>
     </form>}
-    {rows?.length === 0 && <p className="text-sm">{showArchived ? 'No archived records.' : 'No active records.'}</p>}
+    <p className="text-sm [overflow-wrap:anywhere]" role="status">
+      {rows && search && (rows.length || cursor ? `Search results for “${search}”` : `No records match “${search}”.`)}
+    </p>
+    {!search && rows?.length === 0 && <p className="text-sm">{showArchived ? 'No archived records.' : 'No active records.'}</p>}
     {rows && rows.length > 0 && <RecordTable definition={module.definition} rows={rows} actions={(row) => (
       showArchived ? (
         <button type="button" className="button-secondary" disabled={busy} onClick={() => setRestoring(row)}>Restore</button>

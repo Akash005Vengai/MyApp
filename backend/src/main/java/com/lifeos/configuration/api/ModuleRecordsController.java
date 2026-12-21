@@ -43,10 +43,13 @@ class ModuleRecordsController {
             @PathVariable("workspaceId") UUID workspace, @PathVariable("key") String key,
             @RequestParam(name = "after", required = false) UUID after,
             @RequestParam(name = "limit", defaultValue = "50") int limit,
-            @RequestParam(name = "archived", defaultValue = "false") boolean archived) {
-        if (limit < 1 || limit > 100) return ResponseEntity.badRequest().build();
+            @RequestParam(name = "archived", defaultValue = "false") boolean archived,
+            @RequestParam(name = "q", defaultValue = "") String search) {
+        if (limit < 1 || limit > 100 || search.length() > 120 || search.indexOf('\0') >= 0) {
+            return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(records.list(identity, workspace, key, after, limit, archived));
+                .body(records.list(identity, workspace, key, after, limit, archived, search.strip()));
     }
 
     @GetMapping("/{key}/records/{id}")

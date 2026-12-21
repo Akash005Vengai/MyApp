@@ -273,6 +273,61 @@ test('admin configures and previews a module and the user form follows the publi
   await expect(user.getByRole('cell', { name: 'Dune Messiah' })).toBeVisible();
 });
 
+test('searches records by keyboard and keeps the search across pages and archive views', async ({ page }) => {
+  await setup(page);
+  const path = modules + '/reading_tracker/records';
+  const book = (id, title) => ({ id, schemaVersion: 1, revision: 0, data: { title, status: 'Reading' } });
+  const active = Array.from({ length: 21 }, (_, index) => book('book-' + index, `Dune % ${index + 1}`));
+  active.push(book('other', 'Foundation'));
+  const archived = [book('archived', 'Dune % archived')];
+  await page.route('**' + modules, (route) => route.fulfill({ json: [
+    { id: 'tracker', key: 'reading_tracker', version: 1, revision: 0, definition: readingTracker },
+  ] }));
+  await page.route('**' + path + '?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const source = params.get('archived') ? archived : active;
+    const query = (params.get('q') ?? '').toLowerCase();
+    const after = source.findIndex((entry) => entry.id === params.get('after'));
+    const matched = source.slice(after + 1).filter((entry) => entry.data.title.toLowerCase().includes(query));
+    return route.fulfill({ json: matched.slice(0, Number(params.get('limit'))) });
+  });
+  await page.route('**' + path + '/book-0', (route) => {
+    active[0] = { ...active[0], revision: 1, data: route.request().postDataJSON().data };
+    return route.fulfill({ json: active[0] });
+  });
+
+  await page.goto('/app');
+  const portal = page.getByRole('region', { name: 'Modules', exact: true });
+  await portal.getByRole('button', { name: 'View modules' }).click();
+  await portal.getByLabel('Module', { exact: true }).selectOption('reading_tracker');
+  const search = portal.getByRole('searchbox', { name: 'Search records' });
+  await search.fill('  dune %  ');
+  await search.press('Enter');
+  await expect(portal.getByRole('status')).toContainText('Search results for “dune %”');
+  await expect(portal.getByRole('cell', { name: 'Dune % 21', exact: true })).toHaveCount(0);
+  await portal.getByRole('button', { name: 'More records' }).click();
+  await expect(portal.getByRole('cell', { name: 'Dune % 21', exact: true })).toBeVisible();
+  await expect(portal.getByRole('cell', { name: 'Foundation', exact: true })).toHaveCount(0);
+
+  const first = portal.getByRole('row').filter({ has: page.getByRole('cell', { name: 'Dune % 1', exact: true }) });
+  await first.getByRole('button', { name: 'Edit' }).click();
+  await portal.getByLabel('Title', { exact: true }).fill('Renamed book');
+  await portal.getByRole('button', { name: 'Save record' }).click();
+  await expect(first).toHaveCount(0);
+  await expect(portal.getByRole('cell', { name: 'Renamed book' })).toHaveCount(0);
+
+  await portal.getByRole('button', { name: 'View archived records' }).click();
+  await expect(portal.getByRole('cell', { name: 'Dune % archived' })).toBeVisible();
+  await search.fill('unknown title');
+  await search.press('Enter');
+  await expect(portal.getByRole('status')).toContainText('No records match “unknown title”.');
+  const form = portal.getByRole('search', { name: 'Module records' });
+  expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await portal.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(portal.getByRole('cell', { name: 'Dune % archived' })).toBeVisible();
+});
+
 test('private feedback is submitted, reviewed and refreshed by the creator', async ({ page }) => {
   await setup(page, { canReviewFeedback: true });
   let item;

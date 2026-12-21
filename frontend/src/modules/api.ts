@@ -51,10 +51,11 @@ export async function saveDraft(key: string, definition: Definition, draft: Modu
   }, 200, 'PUT');
   return response.json() as Promise<Module>;
 }
-export async function listRecords(workspace: string, key: string, after?: string, archived = false): Promise<Entry[]> {
+export async function listRecords(workspace: string, key: string, after?: string, archived = false, search = ''): Promise<Entry[]> {
   const query = new URLSearchParams({ limit: String(recordsPageSize) });
   if (after) query.set('after', after);
   if (archived) query.set('archived', 'true');
+  if (search) query.set('q', search);
   const response = await request(recordsPath(workspace, key) + '?' + query);
   requireStatus(response, 200);
   return response.json() as Promise<Entry[]>;

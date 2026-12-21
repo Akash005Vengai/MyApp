@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**Phase 5 started.** The User portal can search text and select columns across active or archived records, with workspace authorization and pagination. Field filters, personal preferences, installable PWA support, and the two-user feedback-to-publication walkthrough remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-5-record-search--2026-12-21)
+
 **Phase 4 started.** Module Studio can compare a saved draft with the active published version before submission. The navigation builder and formal Phase 4 acceptance remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-4-draft-comparison--2026-12-21)
 
 **Phase 3 started.** The archive and restoration increment adds owner-scoped pagination and recovery through the API and User portal. Migration 18 and the authorization, revision and relationship checks passed locally. Configurable record and field-level permissions remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-3-archive-and-restoration--2026-12-21)

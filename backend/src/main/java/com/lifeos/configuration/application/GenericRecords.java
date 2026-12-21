@@ -24,6 +24,10 @@ public class GenericRecords {
             WHERE workspace_id = :workspace AND (NOT :personal OR owner_id = :owner) AND module_id = :module
               AND archived_at IS NULL
             """;
+    private static final String SEARCH = """
+             AND EXISTS (SELECT 1 FROM jsonb_each_text(data) AS field(id, value)
+                         WHERE field.id IN (:searchFields) AND strpos(lower(field.value), lower(:search)) > 0)
+            """;
     private static final String COLUMNS = "id, owner_id, schema_version, revision, data";
 
     private final JdbcClient database;
@@ -50,13 +54,20 @@ public class GenericRecords {
     }
 
     @Transactional
-    public List<Entry> list(SessionIdentity identity, UUID workspace, String key, UUID after, int limit, boolean archived) {
+    public List<Entry> list(SessionIdentity identity, UUID workspace, String key, UUID after, int limit,
+                            boolean archived, String search) {
         var actor = archived ? access.readWritable(identity, workspace) : access.read(identity, workspace);
         var module = catalog.published(key);
-        return scope("SELECT " + COLUMNS + " FROM lifeos.records " + (archived ? ARCHIVED_SCOPE : READ_SCOPE)
+        List<String> searchFields = search.isEmpty() ? List.of() : module.definition().fields().stream()
+                .filter(field -> field.type() == ModuleDefinition.Type.TEXT || field.type() == ModuleDefinition.Type.SINGLE_SELECT)
+                .map(ModuleDefinition.Field::id).filter(module.definition().columns()::contains).toList();
+        if (!search.isEmpty() && searchFields.isEmpty()) return List.of();
+        var query = scope("SELECT " + COLUMNS + " FROM lifeos.records " + (archived ? ARCHIVED_SCOPE : READ_SCOPE)
+                + (searchFields.isEmpty() ? "" : SEARCH)
                 + " AND (CAST(:after AS UUID) IS NULL OR id > CAST(:after AS UUID)) ORDER BY id LIMIT :limit",
-                workspace, actor.actor(), module.id()).param("personal", actor.personal()).param("after", after).param("limit", limit)
-                .query(this::entry).list();
+                workspace, actor.actor(), module.id()).param("personal", actor.personal()).param("after", after).param("limit", limit);
+        if (!searchFields.isEmpty()) query.param("searchFields", searchFields).param("search", search);
+        return query.query(this::entry).list();
     }
 
     @Transactional
