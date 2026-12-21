@@ -1,5 +1,11 @@
 # Project status
 
+## Duplicate release submissions — 2026-12-21
+
+Reading Tracker version 1 was active with a second, identical submission left in review. Release `540c698` reuses an existing pending or usable approved submission and excludes superseded entries from the release list. Migration 17 keeps the original release and audit records and enforces one open submission per proposal. Real PostgreSQL tests covered legacy duplicates, repeated submissions, the expiry of other open proposals after publication, and resubmission after solo approval is disabled. All 11 backend tests, 3 frontend unit tests and 20 Chromium tests passed. npm audit reported zero vulnerabilities. The cached Trivy scan reported zero high or critical findings in the tested backend image.
+
+Production applied migration 17 in a 58-second app rollout after a verified database-only backup. PostgreSQL stayed running. Release and audit row counts matched, Reading Tracker version 1 stayed active, and its only non-superseded publication entry is the one already applied. HTTPS and container health checks passed.
+
 ## Solo release approval in production — 2026-12-20
 
 The operator approved enabling solo approval for the designated publishing Super Admin. Release `86795f8` checks publication authority when a contributor reviews their own release. The opt-in setting records these approvals in release history and the audit log. The local PostgreSQL tests confirmed the designated publisher could approve and apply their own release, and denied self-approval for a Release Reviewer and a second Super Admin. All 11 backend tests, 3 frontend unit tests and 20 Chromium tests passed. npm audit returned zero vulnerabilities, and the cached Trivy scan of the new backend image reported zero high or critical findings.

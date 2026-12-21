@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**Release submission retries.** Production reuses repeat submissions and filters superseded entries while retaining their history. Reading Tracker version 1 is active. [Deployment verification](PROJECT_STATUS.md#duplicate-release-submissions--2026-12-21)
+
 **Solo release approval.** Production now permits the designated publishing Super Admin to approve and apply their own release. Solo approvals are audited. The Reading Tracker walkthrough can proceed after the publisher applies the existing release. [Production status](PROJECT_STATUS.md#solo-release-approval-in-production--2026-12-20)
 
 **Phases 1–2 deployed.** Hosted CI passed, and production is running `9f87663` on patched PostgreSQL with schema 16. The cutover retained the original schema 15 volume and a verified database-only backup. The external ingress check passed from a GitHub-hosted runner. Off-host recovery and the signed-in production Reading Tracker walkthrough remain open. [Hosted run](https://github.com/Akash005Vengai/MyApp/actions/runs/50586844375) · [Deployment record](PROJECT_STATUS.md#schema-16-production-deployment--2026-12-20)
