@@ -83,3 +83,9 @@ if (!root) {
 }
 
 createRoot(root).render(<StrictMode><App /></StrictMode>);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/service-worker.js').catch(() => {
+    // The online portal remains available if browser policy blocks registration.
+  });
+}

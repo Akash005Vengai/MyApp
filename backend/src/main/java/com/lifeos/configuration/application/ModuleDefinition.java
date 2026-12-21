@@ -9,14 +9,38 @@ import java.util.Map;
 import java.util.Set;
 
 public record ModuleDefinition(String name, List<Field> fields, List<String> form, List<String> columns,
-                               List<Dependency> dependencies, List<Relationship> relationships) {
+                               List<Dependency> dependencies, List<Relationship> relationships,
+                               Boolean ownerOnlyRecords, Navigation navigation) {
     public ModuleDefinition {
         if (dependencies == null) dependencies = List.of();
         if (relationships == null) relationships = List.of();
+        ownerOnlyRecords = Boolean.TRUE.equals(ownerOnlyRecords);
+        if (navigation == null) navigation = new Navigation(null, null, null);
     }
+
+    public ModuleDefinition(String name, List<Field> fields, List<String> form, List<String> columns,
+                            List<Dependency> dependencies, List<Relationship> relationships) {
+        this(name, fields, form, columns, dependencies, relationships, false, null);
+    }
+
     public enum Type { TEXT, DATE, INTEGER, SINGLE_SELECT }
 
-    public record Field(String id, String label, Type type, boolean required, List<String> options) {}
+    public record Field(String id, String label, Type type, boolean required, List<String> options, Boolean ownerOnly) {
+        public Field {
+            ownerOnly = Boolean.TRUE.equals(ownerOnly);
+        }
+
+        public Field(String id, String label, Type type, boolean required, List<String> options) {
+            this(id, label, type, required, options, false);
+        }
+    }
+
+    public record Navigation(String label, Integer order, Boolean hidden) {
+        public Navigation {
+            if (order == null) order = 100;
+            hidden = Boolean.TRUE.equals(hidden);
+        }
+    }
 
     public record Dependency(String moduleKey, String fieldId, Type type) {}
 
@@ -47,6 +71,10 @@ public record ModuleDefinition(String name, List<Field> fields, List<String> for
     public void validate() {
         if (!validText(name, 120) || fields == null || fields.isEmpty() || fields.size() > 40) {
             throw new InvalidDefinition("Module requires a name and between 1 and 40 fields");
+        }
+        if ((navigation.label() != null && !validText(navigation.label(), 120))
+                || navigation.order() < 0 || navigation.order() > 999) {
+            throw new InvalidDefinition("Navigation requires a valid label and an order between 0 and 999");
         }
         Set<String> ids = new HashSet<>();
         for (Field field : fields) {
@@ -157,6 +185,20 @@ public record ModuleDefinition(String name, List<Field> fields, List<String> for
             case SINGLE_SELECT -> value instanceof String text && field.options().contains(text);
             case DATE -> value instanceof String text && isDate(text);
         };
+    }
+
+    Object filterValue(Field field, String value) {
+        if (field == null || !columns.contains(field.id())) throw new InvalidDefinition("Choose a published table column");
+        Object typed = value;
+        if (field.type() == Type.INTEGER) {
+            try {
+                typed = Long.valueOf(value);
+            } catch (NumberFormatException invalid) {
+                throw new InvalidDefinition("Enter a whole number for the filter");
+            }
+        }
+        if (!matches(field, typed)) throw new InvalidDefinition("Enter a valid filter value for " + field.label());
+        return typed;
     }
 
     private boolean isDate(String value) {

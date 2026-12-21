@@ -35,10 +35,11 @@ public class RecordRelationships {
         Scope scope = scope(identity, workspace, module, source, key, false);
         boolean visible = database.sql("""
                 SELECT EXISTS (SELECT 1 FROM lifeos.records
-                    WHERE id = :source AND workspace_id = :workspace AND (NOT :personal OR owner_id = :owner)
+                    WHERE id = :source AND workspace_id = :workspace AND (NOT :sourceOwnerOnly OR owner_id = :owner)
                       AND module_id = :sourceModule AND archived_at IS NULL)
                 """).param("source", source).param("workspace", workspace).param("owner", scope.owner())
-                .param("sourceModule", scope.sourceModule()).param("personal", scope.personal()).query(Boolean.class).single();
+                .param("sourceModule", scope.sourceModule()).param("sourceOwnerOnly", scope.sourceOwnerOnly())
+                .query(Boolean.class).single();
         if (!visible) throw new ModuleCatalog.Unavailable();
         return bind("""
                 SELECT t.id, t.owner_id, t.schema_version, t.revision, t.data
@@ -47,9 +48,11 @@ public class RecordRelationships {
                 WHERE link.workspace_id = :workspace AND (NOT :personal OR link.owner_id = :owner)
                   AND link.source_id = :source AND link.source_module_id = :sourceModule
                   AND link.target_module_id = :targetModule AND link.relationship_key = :key
+                  AND (NOT :targetOwnerOnly OR t.owner_id = :owner)
                   AND t.archived_at IS NULL AND (CAST(:after AS UUID) IS NULL OR t.id > CAST(:after AS UUID))
                 ORDER BY t.id LIMIT 20
-                """, scope).param("after", after).query((row, number) -> GenericRecords.mapEntry(row, json)).list();
+                """, scope).param("after", after).query((row, number) ->
+                        GenericRecords.visibleEntry(row, json, scope.owner(), scope.target().definition())).list();
     }
 
     @Transactional
@@ -177,8 +180,8 @@ public class RecordRelationships {
 
     private Scope scope(RecordAccess.Access actor, UUID workspace, ModuleCatalog.Version module, UUID source,
                         ModuleDefinition.Relationship relationship) {
-        return new Scope(workspace, actor.actor(), actor.personal(), source, module.id(),
-                catalog.published(relationship.targetModule()).id(), relationship);
+        return new Scope(workspace, actor.actor(), actor.personal(), actor.personal() || module.definition().ownerOnlyRecords(),
+                source, module.id(), catalog.published(relationship.targetModule()), relationship);
     }
 
     private void ensureAcyclic(Scope scope, UUID target) {
@@ -202,7 +205,7 @@ public class RecordRelationships {
                 SELECT id FROM lifeos.records
                 WHERE workspace_id = :workspace AND archived_at IS NULL
                   AND ((id = :source AND module_id = :sourceModule AND owner_id = :owner)
-                    OR (id = :target AND module_id = :targetModule AND (NOT :personal OR owner_id = :owner)))
+                    OR (id = :target AND module_id = :targetModule AND (NOT :targetOwnerOnly OR owner_id = :owner)))
                 ORDER BY id FOR UPDATE
                 """, scope).param("target", target).query(UUID.class).list();
         if (locked.size() != 2) throw new ModuleCatalog.Unavailable();
@@ -211,14 +214,14 @@ public class RecordRelationships {
     private JdbcClient.StatementSpec bind(String query, Scope scope) {
         return database.sql(query).param("workspace", scope.workspace()).param("owner", scope.owner())
                 .param("source", scope.source()).param("sourceModule", scope.sourceModule())
-                .param("targetModule", scope.targetModule()).param("key", scope.relationship().key())
-                .param("personal", scope.personal());
+                .param("targetModule", scope.target().id()).param("key", scope.relationship().key())
+                .param("personal", scope.personal()).param("targetOwnerOnly", scope.personal() || scope.target().definition().ownerOnlyRecords());
     }
 
     private void event(Scope scope, String action) {
         audit.success(scope.owner(), scope.workspace(), action, "record", scope.source(), UUID.randomUUID().toString());
     }
 
-    private record Scope(UUID workspace, UUID owner, boolean personal, UUID source, UUID sourceModule, UUID targetModule,
-                         ModuleDefinition.Relationship relationship) {}
+    private record Scope(UUID workspace, UUID owner, boolean personal, boolean sourceOwnerOnly, UUID source,
+                         UUID sourceModule, ModuleCatalog.Version target, ModuleDefinition.Relationship relationship) {}
 }

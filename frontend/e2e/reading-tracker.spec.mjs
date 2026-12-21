@@ -281,14 +281,19 @@ test('searches records by keyboard and keeps the search across pages and archive
   active.push(book('other', 'Foundation'));
   const archived = [book('archived', 'Dune % archived')];
   await page.route('**' + modules, (route) => route.fulfill({ json: [
-    { id: 'tracker', key: 'reading_tracker', version: 1, revision: 0, definition: readingTracker },
+    { id: 'first', key: 'a_other', version: 1, revision: 0, definition: { ...readingTracker, name: 'Other' } },
+    { id: 'tracker', key: 'reading_tracker', version: 1, revision: 0,
+      definition: { ...readingTracker, navigation: { label: 'Library', order: 10 } } },
+    { id: 'hidden', key: 'hidden', version: 1, revision: 0, definition: { ...readingTracker, navigation: { hidden: true } } },
   ] }));
   await page.route('**' + path + '?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     const source = params.get('archived') ? archived : active;
     const query = (params.get('q') ?? '').toLowerCase();
     const after = source.findIndex((entry) => entry.id === params.get('after'));
-    const matched = source.slice(after + 1).filter((entry) => entry.data.title.toLowerCase().includes(query));
+    const field = params.get('field');
+    const matched = source.slice(after + 1).filter((entry) => entry.data.title.toLowerCase().includes(query)
+      && (!field || entry.data[field] === params.get('value')));
     return route.fulfill({ json: matched.slice(0, Number(params.get('limit'))) });
   });
   await page.route('**' + path + '/book-0', (route) => {
@@ -299,7 +304,13 @@ test('searches records by keyboard and keeps the search across pages and archive
   await page.goto('/app');
   const portal = page.getByRole('region', { name: 'Modules', exact: true });
   await portal.getByRole('button', { name: 'View modules' }).click();
-  await portal.getByLabel('Module', { exact: true }).selectOption('reading_tracker');
+  const picker = portal.getByLabel('Module', { exact: true });
+  await expect(picker.getByRole('option')).toHaveText(['Choose a module', 'Library', 'Other']);
+  await picker.selectOption('reading_tracker');
+  await portal.getByRole('checkbox', { name: 'Remember this module on this device' }).check();
+  await page.reload();
+  await portal.getByRole('button', { name: 'View modules' }).click();
+  await expect(picker).toHaveValue('reading_tracker');
   const search = portal.getByRole('searchbox', { name: 'Search records' });
   await search.fill('  dune %  ');
   await search.press('Enter');
@@ -325,6 +336,13 @@ test('searches records by keyboard and keeps the search across pages and archive
   expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await portal.getByRole('button', { name: 'Clear search' }).click();
   await expect(search).toHaveValue('');
+  await expect(portal.getByRole('cell', { name: 'Dune % archived' })).toBeVisible();
+  await portal.getByLabel('Filter field').selectOption('status');
+  await portal.getByLabel('Filter value').selectOption('Finished');
+  await portal.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(portal.getByRole('status')).toContainText('No records match these filters.');
+  await portal.getByLabel('Filter value').selectOption('Reading');
+  await portal.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(portal.getByRole('cell', { name: 'Dune % archived' })).toBeVisible();
 });
 

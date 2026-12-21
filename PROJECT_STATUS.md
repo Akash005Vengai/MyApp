@@ -1,5 +1,17 @@
 # Project status
 
+## Phases 3–5 local acceptance — 2026-12-21
+
+Phase 3 adds published settings for owner-only records and fields. Workspace roles still govern access to the module, and only record owners can write their records. The server applies visibility to record lists, details, search, exact filters, and relationship targets. Publication checks existing cross-owner links before enabling owner-only records, and rollback checks whether it would expose protected data. Older definitions retain their existing visibility defaults.
+
+Phase 4 adds module navigation labels, order, and picker visibility to Module Studio and draft comparison. Phase 5 adds exact filters for published table fields and remembers the selected module per account and workspace on the current device. The PWA provides a standalone User portal with a public offline page. The service worker caches the offline page and stylesheet and lets record and session requests go to the network.
+
+Both builds passed. Local verification passed 11 backend tests against PostgreSQL 18.7 through schema 18, 3 frontend unit tests, and 23 Chromium tests. Chromium reported zero PWA installability errors and the offline test verified the cache contents. Gateway configuration syntax passed. npm audit reported zero vulnerabilities, and the cached Trivy scan reported zero high or critical findings in the backend JAR.
+
+The live Reading Tracker walkthrough passed with two separately invited readers and one designated test publisher on an isolated PostgreSQL database. It covered Module Studio creation, stale draft rejection, runtime discovery, archive and restore, private record and feedback isolation, publication and compatible rollback, and editing old and new records after an optional field was added. The backend process and build fingerprints were verified across the walkthrough. Run `scripts/verify-live.sh` after `scripts/verify.sh` to repeat it.
+
+The last recorded production release is `540c698` on schema 17. Production rollout and signed-in HTTPS verification remain pending. Search performance in large workspaces has yet to be measured.
+
 ## Phase 5 record search — 2026-12-21
 
 The first U01 increment adds **Search records** to the User portal for modules with text or select columns. The records API accepts an optional `q` of up to 120 characters and matches it as a case-insensitive substring in those published table columns before pagination. Search works in the active and archive views under their existing workspace and ownership rules.

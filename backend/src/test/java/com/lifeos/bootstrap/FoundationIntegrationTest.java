@@ -607,6 +607,11 @@ class FoundationIntegrationTest {
             assertEquals(200, found.statusCode());
             assertEquals(entry, field(found.body(), "id"));
             assertEquals(entry, field(get(reader, port, records + "?q=reading").body(), "id"));
+            assertEquals(entry, field(get(reader, port, records + "?field=status&value=Reading").body(), "id"));
+            assertEquals("[]", get(reader, port, records + "?field=status&value=Finished").body());
+            assertEquals(422, get(reader, port, records + "?field=status&value=Invalid").statusCode());
+            assertEquals(422, get(reader, port, records + "?field=pages&value=70").statusCode());
+            assertEquals(400, get(reader, port, records + "?field=status").statusCode());
             assertEquals("[]", get(reader, port, records + "?q=%25").body());
             assertEquals("[]", get(reader, port, records + "?q=70").body());
             assertEquals(400, get(reader, port, records + "?q=" + "x".repeat(121)).statusCode());
@@ -912,6 +917,36 @@ class FoundationIntegrationTest {
         assertEquals(200, putJson(admin, port, module + "/draft", extraRequired).statusCode());
         String release = approvedRelease(admin, reviewer, port, module, "PUBLISH", 2, 0);
         assertEquals(422, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
+
+        String targetModule = "/api/v1/admin/modules/relationship_target";
+        String ownerField = definition.replace("\"id\":\"title\"", "\"id\":\"title\",\"ownerOnly\":true");
+        assertEquals(200, putJson(admin, port, targetModule + "/draft", "{\"definition\":" + ownerField + "}").statusCode());
+        publishRelease(admin, reviewer, port, targetModule, "PUBLISH", 2, 0);
+        assertTrue(get(admin, port, books + "/" + secondBook).body().contains("Book"));
+        var direct = get(viewer, port, books + "/" + secondBook);
+        assertEquals(200, direct.statusCode());
+        assertFalse(direct.body().contains("title"));
+        var linked = get(viewer, port, parentLinks + "book");
+        assertEquals(secondBook, field(linked.body(), "id"));
+        assertFalse(linked.body().contains("title"));
+        assertEquals("[]", get(viewer, port, books + "?q=Book").body());
+        assertEquals("[]", get(viewer, port, books + "?field=title&value=Book").body());
+        assertEquals(secondBook, field(get(admin, port, books + "?q=Book&field=title&value=Book").body(), "id"));
+        assertEquals(422, submitRelease(admin, port, targetModule, "ROLLBACK", 1, 0).statusCode());
+
+        String privateTargets = ownerField.replace("\"fields\":[", "\"ownerOnlyRecords\":true,\"fields\":[");
+        assertEquals(200, putJson(admin, port, targetModule + "/draft", "{\"definition\":" + privateTargets + "}").statusCode());
+        String restricted = approvedRelease(admin, reviewer, port, targetModule, "PUBLISH", 3, 0);
+        assertEquals(422, releaseAction(admin, port, targetModule, restricted, "apply", "{}").statusCode());
+
+        String privateNodes = draft.replace("\"fields\":[", "\"ownerOnlyRecords\":true,\"fields\":[");
+        assertEquals(200, putJson(admin, port, module + "/draft",
+                privateNodes.replace("{\"definition\":", "{\"version\":2,\"revision\":0,\"definition\":")).statusCode());
+        publishRelease(admin, reviewer, port, module, "PUBLISH", 2, 1);
+        assertEquals("[]", get(viewer, port, nodes).body());
+        assertEquals(404, get(viewer, port, nodes + "/" + parent).statusCode());
+        assertEquals(404, get(viewer, port, parentLinks + "book").statusCode());
+        assertEquals(200, get(owner, port, parentLinks + "book").statusCode());
     }
 
     private String createFamilyNode(HttpClient user, int port, String path, String target) throws Exception {

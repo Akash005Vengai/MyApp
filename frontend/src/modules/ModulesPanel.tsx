@@ -2,12 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import {
   archiveRecord, listModules, listRecords, recordsPageSize, restoreRecord, saveRecord,
-  type Entry, type Module, type Relationship,
+  type Entry, type Module, type RecordQuery, type Relationship,
 } from './api';
 import { readValues, RecordFields } from './RecordFields';
 import { RecordTable } from './RecordTable';
 import { RecordLinks } from './RecordLinks';
 import { RequiredLinkField } from './RequiredLinkField';
+import { RecordQueryForm } from './RecordQueryForm';
 
 function message(cause: unknown) {
   if (cause instanceof ApiError) {
@@ -40,11 +41,28 @@ function selectedLinks(form: HTMLFormElement, required: Relationship[]) {
 }
 
 export function ModulesPanel({ workspaceLabel, ...context }: WorkspaceContext & { workspaceLabel: string }) {
+  const preferenceKey = `lifeos.default-module.${context.userId}.${context.workspace}`;
   const [modules, setModules] = useState<Module[] | null>(null);
-  const [selection, setSelection] = useState('');
+  const [preferred, setPreferred] = useState(() => {
+    try { return localStorage.getItem(preferenceKey) ?? ''; } catch { return ''; }
+  });
+  const [selection, setSelection] = useState(preferred);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const module = modules?.find((item) => item.key === selection);
+  const visible = modules?.filter((item) => !item.definition.navigation?.hidden).sort((left, right) =>
+    (left.definition.navigation?.order ?? 100) - (right.definition.navigation?.order ?? 100) || left.key.localeCompare(right.key));
+  const module = visible?.find((item) => item.key === selection);
+
+  function updatePreference(key: string) {
+    setError('');
+    try {
+      if (key) localStorage.setItem(preferenceKey, key);
+      else localStorage.removeItem(preferenceKey);
+      setPreferred(key);
+    } catch {
+      setError('Could not save your module preference on this device.');
+    }
+  }
 
   async function load() {
     setBusy(true);
@@ -64,14 +82,16 @@ export function ModulesPanel({ workspaceLabel, ...context }: WorkspaceContext & 
     <button type="button" className="button-secondary mt-2" disabled={busy} onClick={() => void load()}>
       {modules ? 'Refresh modules' : 'View modules'}
     </button>
-    {modules?.length === 0 && <p className="mt-2 text-sm">No modules have been published.</p>}
-    {modules && modules.length > 0 && <>
+    {visible?.length === 0 && <p className="mt-2 text-sm">No modules are available in the picker.</p>}
+    {modules && visible && visible.length > 0 && <>
       <label className="mt-3 block text-sm" htmlFor="published-module">Module</label>
       <select id="published-module" className="workspace-select w-full" value={module?.key ?? ''}
         onChange={(event) => setSelection(event.currentTarget.value)}>
         <option value="">Choose a module</option>
-        {modules.map((item) => <option value={item.key} key={item.key}>{item.definition.name}</option>)}
+        {visible.map((item) => <option value={item.key} key={item.key}>{item.definition.navigation?.label ?? item.definition.name}</option>)}
       </select>
+      {module && <label className="mt-2 block text-sm"><input type="checkbox" checked={preferred === module.key}
+        onChange={(event) => updatePreference(event.currentTarget.checked ? module.key : '')} /> Remember this module on this device</label>}
       {module && <Records key={module.key + ':' + module.version} {...context} module={module} modules={modules} />}
     </>}
     {error && <p className="form-error mt-2" role="alert">{error}</p>}
@@ -83,8 +103,7 @@ function Records({ workspace, userId, personal, writable, module, modules }:
   const [rows, setRows] = useState<Entry[] | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>();
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState<RecordQuery>({ search: '' });
   const [editor, setEditor] = useState<Entry | 'new' | null>(null);
   const [links, setLinks] = useState<Entry | null>(null);
   const [archive, setArchive] = useState<Entry | null>(null);
@@ -93,8 +112,7 @@ function Records({ workspace, userId, personal, writable, module, modules }:
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const required = module.definition.relationships?.filter((relation) => relation.required) ?? [];
-  const searchable = module.definition.fields.some((field) =>
-    (field.type === 'TEXT' || field.type === 'SINGLE_SELECT') && module.definition.columns.includes(field.id));
+  const filtered = Boolean(query.search || query.filter);
   const mayEdit = (entry: Entry) => writable && (personal || entry.ownerId === userId);
   const existing = editor === null || editor === 'new' ? undefined : editor;
 
@@ -111,17 +129,17 @@ function Records({ workspace, userId, personal, writable, module, modules }:
     }
   }
 
-  async function load(after?: string, archived = showArchived, query = search) {
-    const next = await listRecords(workspace, module.key, after, archived, query);
+  async function load(after?: string, archived = showArchived, nextQuery = query) {
+    const next = await listRecords(workspace, module.key, after, archived, nextQuery);
     setRows((previous) => after ? [...(previous ?? []), ...next.filter((entry) => !previous?.some((row) => row.id === entry.id))] : next);
     setCursor(next.length === recordsPageSize ? next.at(-1)?.id : undefined);
     setShowArchived(archived);
-    setSearch(query);
+    setQuery(nextQuery);
   }
 
-  function openRecords(archived: boolean, query = search) {
+  function openRecords(archived: boolean, nextQuery = query) {
     void run(async () => {
-      await load(undefined, archived, query);
+      await load(undefined, archived, nextQuery);
       setEditor(null);
       setLinks(null);
       setArchive(null);
@@ -144,7 +162,7 @@ function Records({ workspace, userId, personal, writable, module, modules }:
       const saved = await saveRecord(workspace, module.key, data, existing, initialLinks);
       setEditor(null);
       setNotice('Record saved.');
-      if (search) {
+      if (filtered) {
         setRows(null);
         setCursor(undefined);
         await load();
@@ -178,19 +196,7 @@ function Records({ workspace, userId, personal, writable, module, modules }:
 
   return <div className="mt-4">
     <h4 className="font-semibold">{module.definition.name}</h4>
-    {searchable && <form className="identity-form my-3" role="search" aria-label="Module records"
-      onSubmit={(event) => { event.preventDefault(); openRecords(showArchived, searchInput.trim()); }}>
-      <label htmlFor="record-search">Search records</label>
-      <div className="flex flex-wrap gap-2">
-        <input id="record-search" className="flex-[1_1_10rem]" type="search" maxLength={120} value={searchInput}
-          onChange={(event) => setSearchInput(event.currentTarget.value)} disabled={busy} />
-        <button className="button-secondary" disabled={busy}>Search</button>
-        {search && <button type="button" className="button-secondary" disabled={busy} onClick={() => {
-          setSearchInput('');
-          openRecords(showArchived, '');
-        }}>Clear search</button>}
-      </div>
-    </form>}
+    <RecordQueryForm definition={module.definition} busy={busy} active={query} onApply={(next) => openRecords(showArchived, next)} />
     <div className="my-2 flex flex-wrap gap-2">
       <button type="button" className="button-secondary" disabled={busy}
         onClick={() => showArchived ? openRecords(true) : void run(() => load())}>
@@ -226,9 +232,11 @@ function Records({ workspace, userId, personal, writable, module, modules }:
       <button type="button" className="button-secondary" disabled={busy} onClick={() => setRestoring(null)}>Cancel</button>
     </form>}
     <p className="text-sm [overflow-wrap:anywhere]" role="status">
-      {rows && search && (rows.length || cursor ? `Search results for “${search}”` : `No records match “${search}”.`)}
+      {rows && filtered && (rows.length || cursor
+        ? (query.search ? `Search results for “${query.search}”` : 'Filtered records')
+        : (query.search && !query.filter ? `No records match “${query.search}”.` : 'No records match these filters.'))}
     </p>
-    {!search && rows?.length === 0 && <p className="text-sm">{showArchived ? 'No archived records.' : 'No active records.'}</p>}
+    {!filtered && rows?.length === 0 && <p className="text-sm">{showArchived ? 'No archived records.' : 'No active records.'}</p>}
     {rows && rows.length > 0 && <RecordTable definition={module.definition} rows={rows} actions={(row) => (
       showArchived ? (
         <button type="button" className="button-secondary" disabled={busy} onClick={() => setRestoring(row)}>Restore</button>

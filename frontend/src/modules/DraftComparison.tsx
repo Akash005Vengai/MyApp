@@ -3,12 +3,16 @@ import { fieldTypeLabels, type Definition, type DraftComparison } from './api';
 function settings(definition: Definition) {
   const rows = new Map<string, string[]>([
     ['Module name', [definition.name]],
+    ['Record visibility', [definition.ownerOnlyRecords ? 'Record owner' : 'Workspace readers']],
+    ['Module navigation', [definition.navigation?.label ?? definition.name,
+      `Order ${definition.navigation?.order ?? 100}`, definition.navigation?.hidden ? 'Hidden' : 'Visible']],
     ['Form field order', [definition.form.join(', ')]],
     ['Table column order', [definition.columns.join(', ')]],
   ]);
   for (const field of definition.fields) {
     rows.set(`Field · ${field.id}`, [
       field.label, fieldTypeLabels[field.type], field.required ? 'Required' : 'Optional',
+      field.ownerOnly ? 'Visible to the record owner' : 'Visible to record readers',
       ...(field.options ?? []).map((option) => `Option · ${option}`),
     ]);
   }

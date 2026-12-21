@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import trackerTemplate from '../../../packages/configuration-schemas/examples/reading-tracker.json';
 import { ApiError } from '../api';
-import { compareDraft, fieldTypeLabels, fieldTypes, getDraft, listModules, relationshipCardinalities, saveDraft, type Definition, type DraftComparison, type Entry, type Field, type FieldType, type Module, type ModuleDependency, type Relationship } from './api';
+import { compareDraft, fieldTypeLabels, fieldTypes, getDraft, listModules, relationshipCardinalities, saveDraft, type Definition, type DraftComparison, type Entry, type Field, type FieldType, type Module, type ModuleDependency, type ModuleNavigation, type Relationship } from './api';
 import { DraftComparisonView } from './DraftComparison';
 import { readValues, RecordFields } from './RecordFields';
 import { RecordTable } from './RecordTable';
@@ -96,6 +96,10 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
     update({ ...definition, fields: definition.fields.map((field, i) => i === index ? { ...field, ...patch } : field) });
   }
 
+  function updateNavigation(patch: ModuleNavigation) {
+    update({ ...definition, navigation: { ...definition.navigation, ...patch } });
+  }
+
   function updateDependency(index: number, patch: Partial<ModuleDependency>) {
     update({ ...definition, dependencies: (definition.dependencies ?? [])
       .map((dependency, i) => i === index ? { ...dependency, ...patch } : dependency) });
@@ -150,6 +154,19 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
       <label htmlFor="module-name">Module name</label>
       <input id="module-name" value={definition.name} required maxLength={120} disabled={busy}
         onChange={(event) => update({ ...definition, name: event.currentTarget.value })} />
+      <label><input type="checkbox" checked={Boolean(definition.ownerOnlyRecords)} disabled={busy}
+        onChange={(event) => update({ ...definition, ownerOnlyRecords: event.currentTarget.checked })} /> Show shared workspace records to their owners only</label>
+      <fieldset className="identity-form rounded-xl border p-3" disabled={busy}>
+        <legend>Module navigation</legend>
+        <label htmlFor="module-nav-label">Navigation label</label>
+        <input id="module-nav-label" maxLength={120} value={definition.navigation?.label ?? ''}
+          placeholder={definition.name || 'Module name'} onChange={(event) => updateNavigation({ label: event.currentTarget.value || null })} />
+        <label htmlFor="module-nav-order">Navigation order</label>
+        <input id="module-nav-order" type="number" min={0} max={999} value={definition.navigation?.order ?? ''}
+          placeholder="100" onChange={(event) => updateNavigation({ order: event.currentTarget.value === '' ? undefined : event.currentTarget.valueAsNumber })} />
+        <label><input type="checkbox" checked={Boolean(definition.navigation?.hidden)}
+          onChange={(event) => updateNavigation({ hidden: event.currentTarget.checked })} /> Hide from the module picker</label>
+      </fieldset>
       {definition.fields.map((field, index) => <fieldset key={index} className="identity-form rounded-xl border p-3" disabled={busy}>
         <legend>Field {index + 1}</legend>
         <label htmlFor={'field-id-' + index}>Field ID</label>
@@ -170,6 +187,8 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         </>}
         <label><input type="checkbox" checked={field.required}
           onChange={(event) => updateField(index, { required: event.currentTarget.checked })} /> Required</label>
+        <label><input type="checkbox" checked={Boolean(field.ownerOnly)}
+          onChange={(event) => updateField(index, { ownerOnly: event.currentTarget.checked })} /> Field values visible to the record owner only</label>
         <button type="button" className="button-secondary"
           onClick={() => update({ ...definition, fields: definition.fields.filter((_, i) => i !== index) })}>Remove field</button>
       </fieldset>)}

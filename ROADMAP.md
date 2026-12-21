@@ -1,10 +1,10 @@
 # Implementation backlog
 
-**Phase 5 started.** The User portal can search text and select columns across active or archived records, with workspace authorization and pagination. Field filters, personal preferences, installable PWA support, and the two-user feedback-to-publication walkthrough remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-5-record-search--2026-12-21)
+**Phase 5 passed local acceptance.** Search and typed filters respect record visibility, the module preference is saved per device, and the PWA passed installability and offline-cache checks. The two-reader feedback-to-publication walkthrough passed with the same build artifacts. [Verification and deployment status](PROJECT_STATUS.md#phases-35-local-acceptance--2026-12-21)
 
-**Phase 4 started.** Module Studio can compare a saved draft with the active published version before submission. The navigation builder and formal Phase 4 acceptance remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-4-draft-comparison--2026-12-21)
+**Phase 4 passed local acceptance.** Module Studio configures module navigation and compares a saved draft with the active version. The live walkthrough covered creation, stale draft rejection, review, publication, and compatible rollback. [Verification](PROJECT_STATUS.md#phases-35-local-acceptance--2026-12-21)
 
-**Phase 3 started.** The archive and restoration increment adds owner-scoped pagination and recovery through the API and User portal. Migration 18 and the authorization, revision and relationship checks passed locally. Configurable record and field-level permissions remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-3-archive-and-restoration--2026-12-21)
+**Phase 3 passed local acceptance.** Record owners can archive and restore their records through the API and User portal. Published record and field visibility is enforced across direct access, search, filters, and relationships. [Verification](PROJECT_STATUS.md#phases-35-local-acceptance--2026-12-21)
 
 **Release submission retries.** Production reuses repeat submissions and filters superseded entries while retaining their history. Reading Tracker version 1 is active. [Deployment verification](PROJECT_STATUS.md#duplicate-release-submissions--2026-12-21)
 

@@ -64,6 +64,7 @@ public class ModuleReleases {
         var candidate = candidate(module, kind, version, revision);
         candidate.definition().validate();
         if (kind == Kind.PUBLISH) requireForwardCompatibility(key, module, candidate);
+        else requireVisibilityForRollback(key, candidate.definition());
         var existing = database.sql("""
                 SELECT * FROM lifeos.module_releases
                 WHERE module_id = :module AND kind = :kind
@@ -211,8 +212,16 @@ public class ModuleReleases {
         if (release.kind() == Kind.PUBLISH) {
             requireForwardCompatibility(key, module, candidate);
         } else {
+            requireVisibilityForRollback(key, candidate.definition());
             requireRollbackCompatibility(module.id(), candidate.definition());
             requireRelationshipCompatibility(module.id(), candidate.definition());
+        }
+        if (candidate.definition().ownerOnlyRecords() && database.sql("""
+                SELECT EXISTS (SELECT 1 FROM lifeos.record_relationships link
+                    JOIN lifeos.records target ON target.id = link.target_id
+                    WHERE link.target_module_id = :module AND link.owner_id <> target.owner_id)
+                """).param("module", module.id()).query(Boolean.class).single()) {
+            throw new InvalidDefinition("Resolve links from other owners before restricting record visibility");
         }
         requireRequiredLinks(module.id(), candidate.definition());
         return candidate.definition();
@@ -253,6 +262,16 @@ public class ModuleReleases {
         if (module.activeVersion() != null
                 && !candidate.definition().acceptsExistingRecordsFrom(catalog.published(key).definition())) {
             throw new InvalidDefinition("New definition would invalidate previously accepted records");
+        }
+    }
+
+    private void requireVisibilityForRollback(String key, ModuleDefinition candidate) {
+        var current = catalog.published(key).definition();
+        var prior = candidate.indexedFields();
+        if (current.ownerOnlyRecords() && !candidate.ownerOnlyRecords() || (!candidate.ownerOnlyRecords()
+                && current.fields().stream().filter(ModuleDefinition.Field::ownerOnly)
+                        .anyMatch(field -> prior.containsKey(field.id()) && !prior.get(field.id()).ownerOnly()))) {
+            throw new InvalidDefinition("Rollback would expose owner-only records or fields");
         }
     }
 

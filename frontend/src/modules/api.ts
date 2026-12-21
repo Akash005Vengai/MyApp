@@ -5,17 +5,23 @@ export type FieldType = typeof fieldTypes[number];
 export const fieldTypeLabels: Record<FieldType, string> = {
   TEXT: 'Text', DATE: 'Date', INTEGER: 'Whole number', SINGLE_SELECT: 'Select',
 };
-export interface Field { id: string; label: string; type: FieldType; required: boolean; options?: string[] | null }
+export interface Field { id: string; label: string; type: FieldType; required: boolean; options?: string[] | null; ownerOnly?: boolean }
 export interface ModuleDependency { moduleKey: string; fieldId: string; type: FieldType }
 export const relationshipCardinalities = ['ONE_TO_ONE', 'ONE_TO_MANY', 'MANY_TO_ONE', 'MANY_TO_MANY'] as const;
 export type Cardinality = typeof relationshipCardinalities[number];
 export interface Relationship { key: string; label: string; targetModule: string; cardinality: Cardinality; required?: boolean; hierarchical?: boolean }
-export interface Definition { name: string; fields: Field[]; form: string[]; columns: string[]; dependencies?: ModuleDependency[]; relationships?: Relationship[] }
+export interface ModuleNavigation { label?: string | null; order?: number; hidden?: boolean }
+export interface Definition {
+  name: string; fields: Field[]; form: string[]; columns: string[];
+  dependencies?: ModuleDependency[]; relationships?: Relationship[];
+  ownerOnlyRecords?: boolean; navigation?: ModuleNavigation;
+}
 export interface Module { id: string; key: string; version: number; revision: number; definition: Definition }
 export interface DraftComparison { draft: Module; published: Module | null }
 export type Values = Record<string, string | number | null>;
 export interface Entry { id: string; ownerId?: string; schemaVersion: number; revision: number; data: Values }
 export const recordsPageSize = 20;
+export interface RecordQuery { search: string; filter?: { field: string; value: string } }
 
 function modulesPath(workspace: string) {
   return '/workspaces/' + encodeURIComponent(workspace) + '/modules';
@@ -51,12 +57,16 @@ export async function saveDraft(key: string, definition: Definition, draft: Modu
   }, 200, 'PUT');
   return response.json() as Promise<Module>;
 }
-export async function listRecords(workspace: string, key: string, after?: string, archived = false, search = ''): Promise<Entry[]> {
-  const query = new URLSearchParams({ limit: String(recordsPageSize) });
-  if (after) query.set('after', after);
-  if (archived) query.set('archived', 'true');
-  if (search) query.set('q', search);
-  const response = await request(recordsPath(workspace, key) + '?' + query);
+export async function listRecords(workspace: string, key: string, after?: string, archived = false, query?: RecordQuery): Promise<Entry[]> {
+  const parameters = new URLSearchParams({ limit: String(recordsPageSize) });
+  if (after) parameters.set('after', after);
+  if (archived) parameters.set('archived', 'true');
+  if (query?.search) parameters.set('q', query.search);
+  if (query?.filter) {
+    parameters.set('field', query.filter.field);
+    parameters.set('value', query.filter.value);
+  }
+  const response = await request(recordsPath(workspace, key) + '?' + parameters);
   requireStatus(response, 200);
   return response.json() as Promise<Entry[]>;
 }

@@ -44,12 +44,16 @@ class ModuleRecordsController {
             @RequestParam(name = "after", required = false) UUID after,
             @RequestParam(name = "limit", defaultValue = "50") int limit,
             @RequestParam(name = "archived", defaultValue = "false") boolean archived,
-            @RequestParam(name = "q", defaultValue = "") String search) {
-        if (limit < 1 || limit > 100 || search.length() > 120 || search.indexOf('\0') >= 0) {
+            @RequestParam(name = "q", defaultValue = "") String search,
+            @RequestParam(name = "field", required = false) String field,
+            @RequestParam(name = "value", required = false) String value) {
+        if (limit < 1 || limit > 100 || search.length() > 120 || search.indexOf('\0') >= 0
+                || (field == null) != (value == null) || (field != null && !field.matches("[a-z][a-z0-9_]{0,59}"))
+                || (value != null && (value.length() > 4000 || value.indexOf('\0') >= 0))) {
             return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(records.list(identity, workspace, key, after, limit, archived, search.strip()));
+                .body(records.list(identity, workspace, key, after, limit, archived, search.strip(), field, value));
     }
 
     @GetMapping("/{key}/records/{id}")

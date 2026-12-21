@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class GenericRecords {
@@ -26,7 +27,8 @@ public class GenericRecords {
             """;
     private static final String SEARCH = """
              AND EXISTS (SELECT 1 FROM jsonb_each_text(data) AS field(id, value)
-                         WHERE field.id IN (:searchFields) AND strpos(lower(field.value), lower(:search)) > 0)
+                         WHERE field.id IN (:searchFields) AND strpos(lower(field.value), lower(:search)) > 0
+                         %s)
             """;
     private static final String COLUMNS = "id, owner_id, schema_version, revision, data";
 
@@ -55,27 +57,42 @@ public class GenericRecords {
 
     @Transactional
     public List<Entry> list(SessionIdentity identity, UUID workspace, String key, UUID after, int limit,
-                            boolean archived, String search) {
+                            boolean archived, String search, String field, String value) {
         var actor = archived ? access.readWritable(identity, workspace) : access.read(identity, workspace);
+        catalog.lockCatalog(false);
         var module = catalog.published(key);
-        List<String> searchFields = search.isEmpty() ? List.of() : module.definition().fields().stream()
-                .filter(field -> field.type() == ModuleDefinition.Type.TEXT || field.type() == ModuleDefinition.Type.SINGLE_SELECT)
-                .map(ModuleDefinition.Field::id).filter(module.definition().columns()::contains).toList();
+        var definition = module.definition();
+        var filter = field == null ? null : definition.indexedFields().get(field);
+        Object typedFilter = field == null ? null : definition.filterValue(filter, value);
+        var searchFields = search.isEmpty() ? List.<ModuleDefinition.Field>of() : definition.fields().stream()
+                .filter(candidate -> candidate.type() == ModuleDefinition.Type.TEXT || candidate.type() == ModuleDefinition.Type.SINGLE_SELECT)
+                .filter(candidate -> definition.columns().contains(candidate.id())).toList();
         if (!search.isEmpty() && searchFields.isEmpty()) return List.of();
+        var privateSearchFields = searchFields.stream().filter(ModuleDefinition.Field::ownerOnly)
+                .map(ModuleDefinition.Field::id).toList();
+        String privateSearch = privateSearchFields.isEmpty() ? "" : "AND (owner_id = :owner OR field.id NOT IN (:privateFields))";
         var query = scope("SELECT " + COLUMNS + " FROM lifeos.records " + (archived ? ARCHIVED_SCOPE : READ_SCOPE)
-                + (searchFields.isEmpty() ? "" : SEARCH)
+                + (searchFields.isEmpty() ? "" : SEARCH.formatted(privateSearch))
+                + (filter == null ? "" : " AND data @> CAST(:filter AS JSONB)")
+                + (filter != null && filter.ownerOnly() ? " AND owner_id = :owner" : "")
                 + " AND (CAST(:after AS UUID) IS NULL OR id > CAST(:after AS UUID)) ORDER BY id LIMIT :limit",
-                workspace, actor.actor(), module.id()).param("personal", actor.personal()).param("after", after).param("limit", limit);
-        if (!searchFields.isEmpty()) query.param("searchFields", searchFields).param("search", search);
-        return query.query(this::entry).list();
+                workspace, actor.actor(), module.id()).param("personal", actor.personal() || definition.ownerOnlyRecords())
+                .param("after", after).param("limit", limit);
+        if (!searchFields.isEmpty()) query.param("searchFields", searchFields.stream().map(ModuleDefinition.Field::id).toList())
+                .param("search", search);
+        if (!privateSearchFields.isEmpty()) query.param("privateFields", privateSearchFields);
+        if (filter != null) query.param("filter", json.writeValueAsString(Map.of(filter.id(), typedFilter)));
+        return query.query((row, number) -> visibleEntry(row, json, actor.actor(), definition)).list();
     }
 
     @Transactional
     public Entry get(SessionIdentity identity, UUID workspace, String key, UUID id) {
         var actor = access.read(identity, workspace);
+        catalog.lockCatalog(false);
         var module = catalog.published(key);
         return scope("SELECT " + COLUMNS + " FROM lifeos.records " + READ_SCOPE + " AND id = :id",
-                workspace, actor.actor(), module.id()).param("personal", actor.personal()).param("id", id).query(this::entry)
+                workspace, actor.actor(), module.id()).param("personal", actor.personal() || module.definition().ownerOnlyRecords())
+                .param("id", id).query((row, number) -> visibleEntry(row, json, actor.actor(), module.definition()))
                 .optional().orElseThrow(ModuleCatalog.Unavailable::new);
     }
 
@@ -171,6 +188,18 @@ public class GenericRecords {
     static Entry mapEntry(java.sql.ResultSet row, JsonMapper json) throws java.sql.SQLException {
         return new Entry(row.getObject("id", UUID.class), row.getObject("owner_id", UUID.class), row.getInt("schema_version"),
                 row.getLong("revision"), json.readTree(row.getString("data")));
+    }
+
+    static Entry visibleEntry(java.sql.ResultSet row, JsonMapper json, UUID viewer, ModuleDefinition definition)
+            throws java.sql.SQLException {
+        var entry = mapEntry(row, json);
+        if (!viewer.equals(entry.ownerId())) {
+            var data = (ObjectNode) entry.data();
+            for (var field : definition.fields()) {
+                if (field.ownerOnly()) data.remove(field.id());
+            }
+        }
+        return entry;
     }
 
     private void audit(UUID owner, UUID workspace, String action, UUID id) {
