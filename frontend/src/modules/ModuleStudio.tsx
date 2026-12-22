@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import trackerTemplate from '../../../packages/configuration-schemas/examples/reading-tracker.json';
 import { ApiError } from '../api';
-import { compareDraft, fieldTypeLabels, fieldTypes, getDraft, listModules, relationshipCardinalities, saveDraft, type Definition, type DraftComparison, type Entry, type Field, type FieldType, type Module, type ModuleDependency, type ModuleNavigation, type Relationship } from './api';
+import {
+  compareDraft, configurationDownloadUrl, fieldTypeLabels, fieldTypes, getDraft, listModules,
+  previewConfigurationImport, relationshipCardinalities, saveDraft, type Definition, type DraftComparison,
+  type Entry, type Field, type FieldType, type Module, type ModuleDependency, type ModuleNavigation, type Relationship,
+} from './api';
 import { DraftComparisonView } from './DraftComparison';
 import { readValues, RecordFields } from './RecordFields';
 import { RecordTable } from './RecordTable';
@@ -16,6 +20,8 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
   const [key, setKey] = useState('');
   const [loadedKey, setLoadedKey] = useState('');
   const [draft, setDraft] = useState<Module | null>(null);
+  const [hasSavedConfiguration, setHasSavedConfiguration] = useState(false);
+  const [editorRevision, setEditorRevision] = useState(0);
   const [definition, setDefinition] = useState<Definition>(empty);
   const [formOrder, setFormOrder] = useState('');
   const [tableOrder, setTableOrder] = useState('');
@@ -26,6 +32,7 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
   const [sample, setSample] = useState<Entry | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [configurationFeedback, setConfigurationFeedback] = useState(false);
   const usingTemplate = !loadedKey && preview !== null;
 
   async function previewTracker() {
@@ -40,10 +47,11 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
     }
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, showInConfiguration = false) {
     setBusy(true);
     setError('');
     setNotice('');
+    setConfigurationFeedback(showInConfiguration);
     try {
       await action();
     } catch (cause) {
@@ -66,14 +74,36 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
       const next = version?.definition ?? active?.definition ?? empty;
       setDraft(version);
       setLoadedKey(moduleKey);
-      setDefinition(next);
-      setFormOrder(next.form.join(', '));
-      setTableOrder(next.columns.join(', '));
+      setHasSavedConfiguration(Boolean(version || active));
+      replaceEditorDefinition(next);
       setDirty(!version);
-      setPreview(null);
-      setComparison(null);
-      setSample(null);
     });
+  }
+
+  function replaceEditorDefinition(next: Definition) {
+    setDefinition(next);
+    setFormOrder(next.form.join(', '));
+    setTableOrder(next.columns.join(', '));
+    setEditorRevision((revision) => revision + 1);
+    setPreview(null);
+    setComparison(null);
+    setSample(null);
+  }
+
+  function loadConfiguration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const file = new FormData(form).get('configuration');
+    void run(async () => {
+      if (!(file instanceof File) || !file.size || file.size > 512 * 1024) {
+        throw new ApiError(422, 'Choose a configuration JSON file of up to 512 KiB.');
+      }
+      const imported = await previewConfigurationImport(loadedKey, file);
+      replaceEditorDefinition(imported);
+      setDirty(true);
+      form.reset();
+      setNotice('Configuration loaded. Review the fields and save the draft.');
+    }, true);
   }
 
   async function showComparison(saved: Module) {
@@ -127,6 +157,11 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
     setPreview(next);
   }
 
+  const feedback = <>
+    {error && <p className="form-error mt-3" role="alert">{error}</p>}
+    {notice && <p className="mt-3" aria-live="polite">{notice}</p>}
+  </>;
+
   return <section className="mt-8" aria-labelledby="module-studio-heading">
     <h3 id="module-studio-heading" className="text-lg font-semibold">Module Studio</h3>
     {!loadedKey && !preview && <div className="mt-3 border-b pb-4">
@@ -140,11 +175,25 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         onChange={(event) => setKey(event.currentTarget.value)} disabled={busy} />
       <button className="button-secondary" disabled={busy}>Open module or start draft</button>
     </form>}
-    {loadedKey && <form className="identity-form mt-4 border-t pt-3" onSubmit={(event) => {
+    {loadedKey && <details className="mt-4 border-t pt-3" key={loadedKey}>
+      <summary className="cursor-pointer font-medium">Import or export configuration</summary>
+      {hasSavedConfiguration && <a className="button-secondary mt-3 inline-block" href={configurationDownloadUrl(loadedKey)}>
+        Download saved configuration
+      </a>}
+      <form className="identity-form mt-3" onSubmit={loadConfiguration}>
+        <label htmlFor="configuration-file">Configuration JSON file</label>
+        <input id="configuration-file" name="configuration" type="file" accept=".json,application/json" required disabled={busy} />
+        {dirty && definition.fields.length > 0 && <p className="text-sm">Loading a file replaces the unsaved values in the editor.</p>}
+        <button className="button-secondary" disabled={busy}>Load into editor</button>
+      </form>
+      {configurationFeedback && feedback}
+    </details>}
+    {loadedKey && <form key={editorRevision} className="identity-form mt-4 border-t pt-3" onSubmit={(event) => {
       event.preventDefault();
       void run(async () => {
         const saved = await saveDraft(loadedKey, submittedDefinition(), draft);
         setDraft(saved);
+        setHasSavedConfiguration(true);
         setDirty(false);
         setComparison(null);
         setNotice('Draft validated and saved.');
@@ -318,7 +367,6 @@ export function ModuleStudio({ workspace }: { workspace: string }) {
         setNotice(draft ? 'Draft saved. Open the module to edit it.' : '');
       }}>{draft ? 'Close preview' : 'Cancel'}</button>
     </div>}
-    {error && <p className="form-error mt-3" role="alert">{error}</p>}
-    {notice && <p className="mt-3" aria-live="polite">{notice}</p>}
+    {!configurationFeedback && feedback}
   </section>;
 }

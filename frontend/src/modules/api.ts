@@ -33,6 +33,15 @@ function adminPath(key: string) {
   return '/admin/modules/' + encodeURIComponent(key);
 }
 
+export function configurationDownloadUrl(key: string): string {
+  return '/api/v1' + adminPath(key) + '/configuration';
+}
+
+export async function previewConfigurationImport(key: string, file: File): Promise<Definition> {
+  const response = await mutate(adminPath(key) + '/configuration/import-preview', file, 200);
+  return response.json() as Promise<Definition>;
+}
+
 export async function listModules(workspace: string): Promise<Module[]> {
   const response = await request(modulesPath(workspace));
   requireStatus(response, 200);

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import readingTracker from '../../packages/configuration-schemas/examples/reading-tracker.json' with { type: 'json' };
 
 const profile = { id: 'reader', displayName: 'Reader', personalWorkspaceId: 'home', canInvite: false };
@@ -11,6 +12,63 @@ async function setup(page, extra = {}) {
     json: { headerName: 'X-CSRF-TOKEN', token: 'fixture-csrf' },
   }));
 }
+
+test('Module Studio downloads and loads configuration without saving or publishing it', async ({ page }) => {
+  await setup(page, { canConfigureModules: true });
+  const key = 'reading_tracker';
+  const path = '/api/v1/admin/modules/' + key;
+  const draft = { id: 'tracker', key, version: 2, revision: 3, definition: readingTracker };
+  const file = { formatVersion: 1, moduleKey: key, definition: readingTracker };
+  const imported = { ...readingTracker, name: 'Book library', fields: readingTracker.fields.map((field) =>
+    field.id === 'status' ? { ...field, options: ['Reading', 'Finished', 'On hold'] } : field) };
+  const writes = [];
+  await page.route('**' + path + '/draft', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: draft });
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...draft, revision: 4, definition: imported } });
+  });
+  await page.route('**' + path + '/configuration', (route) => route.fulfill({
+    json: file, headers: { 'Content-Disposition': 'attachment; filename="reading_tracker.lifeos.json"' },
+  }));
+  await page.route('**' + path + '/configuration/import-preview', (route) => {
+    const request = route.request();
+    expect(request.headers()['x-csrf-token']).toBe('fixture-csrf');
+    if (request.postData() === '{') return route.fulfill({ status: 422, contentType: 'application/problem+json',
+      json: { detail: 'Choose a valid LifeOS configuration JSON file' } });
+    expect(request.postDataJSON()).toEqual({ ...file, definition: imported });
+    return route.fulfill({ json: imported });
+  });
+
+  await page.goto('/admin');
+  const studio = page.getByRole('region', { name: 'Module Studio' });
+  await studio.getByLabel('Module key', { exact: true }).fill(key);
+  await studio.getByRole('button', { name: 'Open module or start draft' }).click();
+  await studio.getByText('Import or export configuration').click();
+  const downloaded = page.waitForEvent('download');
+  await studio.getByRole('link', { name: 'Download saved configuration' }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe('reading_tracker.lifeos.json');
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual(file);
+
+  const input = studio.getByLabel('Configuration JSON file');
+  const load = studio.getByRole('button', { name: 'Load into editor' });
+  await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await load.focus();
+  await page.keyboard.press('Enter');
+  await expect(studio.getByRole('alert')).toContainText('Choose a valid LifeOS configuration JSON file');
+  await expect(studio.getByLabel('Module name')).toHaveValue('Reading Tracker');
+  await input.setInputFiles({ name: 'library.lifeos.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...file, definition: imported })) });
+  await load.click();
+  await expect(studio.getByText('Configuration loaded.', { exact: false })).toBeVisible();
+  await expect(studio.getByLabel('Module name')).toHaveValue('Book library');
+  await expect(studio.getByLabel('Options, separated by commas')).toHaveValue('Reading, Finished, On hold');
+  await expect(studio.getByRole('button', { name: 'Submit for review' })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await studio.getByRole('button', { name: 'Validate and save draft' }).click();
+  await expect(studio.getByText('Draft validated and saved.')).toBeVisible();
+  expect(writes).toEqual([{ version: 2, revision: 3, definition: imported }]);
+});
 
 test('Module Studio compares a saved revision with the active definition', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

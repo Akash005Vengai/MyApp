@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**Phase 6 started.** Module Studio can export saved definitions and validate configuration files before loading them into the draft editor. Component, page and dashboard builders, theming, and typed rules with simulation remain open. [Verification and deployment status](PROJECT_STATUS.md#phase-6-configuration-import-and-export--2026-12-22)
+
 **December 22 verification.** Phases 3–5 passed a clean rebuild, all 38 tests, and the packaged PWA checks through an isolated Nginx gateway. Production deployment remains pending. [Verification results](PROJECT_STATUS.md#phases-35-verification-rerun--2026-12-22)
 
 **Phase 5 passed local acceptance.** Search and typed filters respect record visibility, the module preference is saved per device, and the PWA passed installability and offline-cache checks. The two-reader feedback-to-publication walkthrough passed with the same build artifacts. [Verification and deployment status](PROJECT_STATUS.md#phases-35-local-acceptance--2026-12-21)

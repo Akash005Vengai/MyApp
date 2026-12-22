@@ -29,12 +29,13 @@ export async function mutate(path: string, body: URLSearchParams | object | null
   requireStatus(csrf, 200);
   const { headerName, token } = await csrf.json() as { headerName: string; token: string };
   const form = body instanceof URLSearchParams;
+  const payload = body instanceof Blob || form ? body : JSON.stringify(body);
   const response = await request(path, {
     method,
     headers: body === null
       ? { [headerName]: token }
       : { [headerName]: token, 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' },
-    body: body === null ? undefined : form ? body : JSON.stringify(body),
+    body: body === null ? undefined : payload,
   });
   if (response.status === 422 && response.headers.get('Content-Type')?.includes('application/problem+json')) {
     const problem: unknown = await response.json().catch(() => null);

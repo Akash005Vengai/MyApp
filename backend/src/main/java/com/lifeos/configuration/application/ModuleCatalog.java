@@ -10,18 +10,33 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class ModuleCatalog {
+    private static final int CONFIGURATION_FORMAT = 1;
     private final JdbcClient database;
     private final JsonMapper json;
     private final AuditLog audit;
+    private final ObjectReader configurationReader;
 
     public ModuleCatalog(JdbcClient database, JsonMapper json, AuditLog audit) {
         this.database = database;
         this.json = json;
         this.audit = audit;
+        this.configurationReader = json.rebuild().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build()
+                .readerFor(ConfigurationFile.class)
+                .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                        DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                .with(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+                .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION);
     }
 
     @Transactional
@@ -112,6 +127,49 @@ public class ModuleCatalog {
         return new DraftComparison(draft, published);
     }
 
+    @Transactional
+    public ConfigurationFile exportConfiguration(SessionIdentity identity, String key) {
+        administrator(identity, "module.configure");
+        validateKey(key);
+        lockCatalog(false);
+        var module = module(key).orElseThrow(Unavailable::new);
+        var source = openDraft(module.id()).orElseGet(() -> {
+            if (module.activeVersion() == null) throw new Unavailable();
+            return publishedVersion(module.id(), module.activeVersion());
+        });
+        return new ConfigurationFile(CONFIGURATION_FORMAT, key, source.definition());
+    }
+
+    @Transactional
+    public ModuleDefinition prepareImport(SessionIdentity identity, String destination, byte[] document) {
+        administrator(identity, "module.configure");
+        validateKey(destination);
+        ConfigurationFile file;
+        try {
+            file = configurationReader.readValue(document);
+        } catch (JacksonException invalid) {
+            throw new InvalidDefinition("Choose a valid LifeOS configuration JSON file");
+        }
+        if (file == null || file.formatVersion() == null || file.formatVersion() != CONFIGURATION_FORMAT) {
+            throw new InvalidDefinition("This configuration file must use format version 1");
+        }
+        validateKey(file.moduleKey());
+        var definition = file.definition();
+        if (definition == null) throw new InvalidDefinition("Module definition is required");
+        definition.validate();
+        var relationships = definition.relationships().stream().map(relationship ->
+                relationship.targetModule().equals(file.moduleKey()) && !destination.equals(file.moduleKey())
+                        ? new ModuleDefinition.Relationship(relationship.key(), relationship.label(), destination,
+                                relationship.cardinality(), relationship.required(), relationship.hierarchical())
+                        : relationship).toList();
+        if (relationships.stream().anyMatch(relationship -> relationship.hierarchical()
+                && !destination.equals(relationship.targetModule()))) {
+            throw new InvalidDefinition("A hierarchy must target its own module");
+        }
+        return new ModuleDefinition(definition.name(), definition.fields(), definition.form(), definition.columns(),
+                definition.dependencies(), relationships, definition.ownerOnlyRecords(), definition.navigation());
+    }
+
     public Version published(String key) {
         return queryVersions("WHERE m.module_key = :key AND d.version = m.active_version")
                 .param("key", key).query(this::mapVersion).optional().orElseThrow(Unavailable::new);
@@ -187,6 +245,8 @@ public class ModuleCatalog {
     public record Version(UUID id, String key, int version, long revision, ModuleDefinition definition) {}
 
     public record DraftComparison(Version draft, Version published) {}
+
+    public record ConfigurationFile(Integer formatVersion, String moduleKey, ModuleDefinition definition) {}
 
     public static final class Unavailable extends RuntimeException {}
 

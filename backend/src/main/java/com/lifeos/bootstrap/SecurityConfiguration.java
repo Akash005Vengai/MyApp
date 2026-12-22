@@ -56,7 +56,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/roles/{id}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/roles/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/modules/{key}/draft", "/api/v1/admin/modules/{key}/releases",
-                                "/api/v1/admin/modules/{key}/draft/comparison",
+                                "/api/v1/admin/modules/{key}/draft/comparison", "/api/v1/admin/modules/{key}/configuration",
                                 "/api/v1/workspaces/{workspaceId}/modules",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}",
@@ -68,6 +68,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.DELETE,
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}/relationships/{relationship}/{target}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/modules/{key}/releases",
+                                "/api/v1/admin/modules/{key}/configuration/import-preview",
                                 "/api/v1/admin/modules/{key}/releases/{id}/review",
                                 "/api/v1/admin/modules/{key}/releases/{id}/apply", "/api/v1/admin/module-release-batches",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records",

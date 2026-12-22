@@ -26,6 +26,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -558,6 +559,7 @@ class FoundationIntegrationTest {
             var firstDraft = json.readTree(firstComparison.body());
             assertEquals(1, firstDraft.get("draft").get("version").asInt());
             assertTrue(firstDraft.get("published").isNull());
+            verifyConfigurationFiles(port, module, other, reader, reviewer, json);
             assertFalse(get(reader, port, root).body().contains("reading_tracker"));
             var initial = submitRelease(other, port, module, "PUBLISH", 1, 0);
             assertEquals(201, initial.statusCode());
@@ -591,6 +593,9 @@ class FoundationIntegrationTest {
             assertEquals(409, releaseAction(admin, port, module, release, "apply", "{}").statusCode());
             publishRelease(admin, reviewer, port, module, "PUBLISH", 1, 1);
             assertEquals(404, get(other, port, comparison).statusCode());
+            var publishedFile = get(other, port, module + "/configuration");
+            assertEquals(200, publishedFile.statusCode());
+            assertEquals(firstDraft.get("draft").get("definition"), json.readTree(publishedFile.body()).get("definition"));
             assertFalse(get(admin, port, module + "/releases").body().contains(release));
             assertTrue(get(reader, port, root).body().contains("reading_tracker"));
 
@@ -708,6 +713,50 @@ class FoundationIntegrationTest {
             verifyRecordRelationships(port, admin, reviewer, reader, other, root, otherRoot, configuration);
             verifySharedRequiredHierarchy(port, admin, reviewer, reader, other, database, configuration);
         }
+    }
+
+    private void verifyConfigurationFiles(int port, String module, HttpClient editor, HttpClient reader,
+                                          HttpClient reviewer, JsonMapper json) throws Exception {
+        String exportPath = module + "/configuration";
+        String clone = "/api/v1/admin/modules/reading_tracker_copy";
+        String preview = clone + "/configuration/import-preview";
+        assertEquals(403, get(reader, port, exportPath).statusCode());
+        assertEquals(403, get(reviewer, port, exportPath).statusCode());
+        var downloaded = get(editor, port, exportPath);
+        assertEquals(200, downloaded.statusCode());
+        assertEquals("no-store", downloaded.headers().firstValue("Cache-Control").orElseThrow());
+        assertTrue(downloaded.headers().firstValue("Content-Disposition").orElseThrow().contains("reading_tracker.lifeos.json"));
+        var file = (ObjectNode) json.readTree(downloaded.body());
+        assertEquals(3, file.size());
+        assertEquals(1, file.get("formatVersion").asInt());
+        assertEquals("reading_tracker", file.get("moduleKey").asString());
+        String editorCsrf = csrf(editor, port);
+        assertEquals(403, post(reader, port, preview, "application/json", downloaded.body(), csrf(reader, port)).statusCode());
+        assertEquals(403, post(editor, port, preview, "application/json", downloaded.body(), null).statusCode());
+        assertEquals(413, post(editor, port, preview, "application/json", " ".repeat(512 * 1024 + 1), editorCsrf).statusCode());
+        assertEquals(422, post(editor, port, preview, "application/json",
+                downloaded.body().replace("\"formatVersion\":1", "\"formatVersion\":2"), editorCsrf).statusCode());
+        assertEquals(422, post(editor, port, preview, "application/json",
+                downloaded.body().replace("\"formatVersion\":1", "\"formatVersion\":1,\"formatVersion\":1"), editorCsrf).statusCode());
+        assertEquals(422, post(editor, port, preview, "application/json", downloaded.body() + " {}", editorCsrf).statusCode());
+        var definition = (ObjectNode) file.get("definition");
+        definition.put("code", "unsupported");
+        assertEquals(422, post(editor, port, preview, "application/json", file.toString(), editorCsrf).statusCode());
+        definition.remove("code");
+        definition.put("ownerOnlyRecords", true);
+        definition.putArray("relationships").addObject().put("key", "children").put("label", "Children")
+                .put("targetModule", "reading_tracker").put("cardinality", "ONE_TO_MANY").put("hierarchical", true);
+        var imported = post(editor, port, preview, "application/json", file.toString(), editorCsrf);
+        assertEquals(200, imported.statusCode(), imported.body());
+        var copied = json.readTree(imported.body());
+        assertTrue(copied.get("ownerOnlyRecords").asBoolean());
+        assertEquals(definition.get("fields"), copied.get("fields"));
+        assertEquals("reading_tracker_copy", copied.get("relationships").get(0).get("targetModule").asString());
+        assertEquals(404, get(editor, port, clone + "/draft").statusCode());
+        assertEquals(404, get(editor, port, clone + "/configuration").statusCode());
+        assertEquals(200, putJson(editor, port, clone + "/draft", "{\"definition\":" + imported.body() + "}").statusCode());
+        assertEquals(409, putJson(editor, port, clone + "/draft", "{\"definition\":" + imported.body() + "}").statusCode());
+        assertEquals(copied, json.readTree(get(editor, port, clone + "/configuration").body()).get("definition"));
     }
 
     private void verifyArchivedRecord(int port, HttpClient owner, HttpClient other, JdbcTemplate database,

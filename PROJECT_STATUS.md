@@ -1,5 +1,15 @@
 # Project status
 
+## Phase 6 configuration import and export — 2026-12-22
+
+The first C03 increment adds configuration files to Module Studio. A user with `module.configure` can download the open saved draft or the active published definition when there is no draft. The version 1 file contains the module key and definition. Import previews accept JSON up to 512 KiB, validate the definition on the server, and load it into the editor. Copying to a different module key retargets self-referencing relationships to that key.
+
+Use `GET /api/v1/admin/modules/{key}/configuration` to download the file and `POST /api/v1/admin/modules/{key}/configuration/import-preview` with the raw JSON to get a validated definition. The editor saves that definition through the existing version and revision checks. Review, dependency checks, and publication follow the release workflow.
+
+Both builds passed, along with 11 backend tests on PostgreSQL 18.7 through schema 18, 3 frontend unit tests, and 24 Chromium tests. The live Reading Tracker walkthrough also passed and downloaded and re-imported the published configuration into a new editor without creating a draft. Verification covered authorization, file size and format validation, round-trip settings, and revision checks. The import panel was checked at phone and desktop widths. npm audit reported zero vulnerabilities, and the cached Trivy scan reported zero high or critical findings in the backend JAR.
+
+The configuration transfer increment is verified locally. Component, page and dashboard builders, theming, and typed rules with simulation remain open. The last recorded production release is `540c698`.
+
 ## Phases 3–5 verification rerun — 2026-12-22
 
 A clean export of `2ca7293` passed both builds and all 38 tests. `scripts/verify.sh` passed 11 backend tests against PostgreSQL 18.7 through schema 18, 3 frontend unit tests, and 23 Chromium tests. `scripts/verify-live.sh` passed the two-reader Reading Tracker walkthrough and verified that the backend process and build fingerprints held through publication and rollback.

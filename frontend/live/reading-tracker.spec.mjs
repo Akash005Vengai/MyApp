@@ -184,6 +184,25 @@ test('two invited readers keep private data isolated while an optional field is 
     await modules.getByLabel('Reader notes', { exact: true }).fill('A new record also edits');
     await modules.getByRole('button', { name: 'Save record' }).click();
     await expect(newRow.getByRole('cell', { name: 'A new record also edits' })).toBeVisible();
+
+    await openModule(studio);
+    await expect(studio.getByRole('heading', { name: moduleKey, exact: true })).toBeVisible();
+    await studio.getByText('Import or export configuration', { exact: true }).click();
+    const downloaded = admin.waitForEvent('download');
+    await studio.getByRole('link', { name: 'Download saved configuration' }).click();
+    const configurationFile = await downloaded;
+    expect(configurationFile.suggestedFilename()).toBe('reading_tracker.lifeos.json');
+    const clone = 'reading_tracker_copy';
+    await studio.getByLabel('Module key', { exact: true }).fill(clone);
+    await studio.getByRole('button', { name: 'Open module or start draft' }).click();
+    await expect(studio.getByRole('heading', { name: clone, exact: true })).toBeVisible();
+    await studio.getByText('Import or export configuration', { exact: true }).click();
+    await studio.getByLabel('Configuration JSON file').setInputFiles(await configurationFile.path());
+    await studio.getByRole('button', { name: 'Load into editor' }).click();
+    await expect(studio.getByText('Configuration loaded.', { exact: false })).toBeVisible();
+    await expect(studio.getByLabel('Navigation label')).toHaveValue('My library');
+    await expect(studio.getByLabel('Field label', { exact: true }).last()).toHaveValue('Reader notes');
+    expect((await admin.request.get(`/api/v1/admin/modules/${clone}/draft`)).status()).toBe(404);
   } finally {
     await readerContext.close();
     await otherContext.close();

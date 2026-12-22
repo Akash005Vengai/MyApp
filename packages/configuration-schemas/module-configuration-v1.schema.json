@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LifeOS module configuration file v1",
+  "type": "object",
+  "required": ["formatVersion", "moduleKey", "definition"],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": { "const": 1 },
+    "moduleKey": { "$ref": "module-v1.schema.json#/$defs/id" },
+    "definition": { "$ref": "module-v1.schema.json" }
+  }
+}
