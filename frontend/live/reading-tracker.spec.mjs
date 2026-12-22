@@ -203,6 +203,20 @@ test('two invited readers keep private data isolated while an optional field is 
     await expect(studio.getByLabel('Navigation label')).toHaveValue('My library');
     await expect(studio.getByLabel('Field label', { exact: true }).last()).toHaveValue('Reader notes');
     expect((await admin.request.get(`/api/v1/admin/modules/${clone}/draft`)).status()).toBe(404);
+
+    const personalLedger = reader.getByRole('region', { name: 'Personal ledger' });
+    await personalLedger.getByRole('button', { name: 'Open ledger' }).click();
+    await personalLedger.getByLabel('Account name').fill('Reading cash');
+    await personalLedger.getByRole('button', { name: 'Create account' }).click();
+    await expect(personalLedger.getByText('Reading cash', { exact: true })).toBeVisible();
+    await personalLedger.getByText('Post a transaction', { exact: true }).click();
+    await personalLedger.getByLabel('To account').selectOption({ label: 'Reading cash (INR)' });
+    await personalLedger.getByLabel('Amount', { exact: true }).fill('42.15');
+    await personalLedger.getByRole('button', { name: 'Post transaction' }).click();
+    await expect(personalLedger.locator('dd').filter({ hasText: /^INR 42\.15$/ })).toBeVisible();
+    const otherLedger = other.getByRole('region', { name: 'Personal ledger' });
+    await otherLedger.getByRole('button', { name: 'Open ledger' }).click();
+    await expect(otherLedger.getByText('Create an account to start posting transactions.')).toBeVisible();
   } finally {
     await readerContext.close();
     await otherContext.close();

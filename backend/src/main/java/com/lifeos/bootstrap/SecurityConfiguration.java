@@ -75,6 +75,8 @@ class SecurityConfiguration {
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}/archive",
                                 "/api/v1/workspaces/{workspaceId}/modules/{key}/records/{id}/restore").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/feedback", "/api/v1/admin/feedback").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/finance/ledger").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/finance/accounts", "/api/v1/finance/transactions").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/feedback").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/feedback/{id}/status").authenticated()
                         .anyRequest().denyAll())

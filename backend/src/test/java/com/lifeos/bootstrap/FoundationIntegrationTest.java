@@ -113,6 +113,10 @@ class FoundationIntegrationTest {
                     assertEquals(1, database.queryForObject(
                             "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '18' AND success",
                             Integer.class));
+                    assertEquals(1, database.queryForObject(
+                            "SELECT count(*) FROM lifeos.flyway_schema_history WHERE version = '19' AND success",
+                            Integer.class));
+                    verifyPersonalLedger(port, retained, outsider, database);
                     assertEquals(0, releaseReviewerPublishGrants(database));
                     verifyMigratedReleaseHistory(port, retained, database);
                     verifyWorkspaceAccess(port, retained, outsider, database);
@@ -131,6 +135,81 @@ class FoundationIntegrationTest {
                 }
             }
         }
+    }
+
+    private void verifyPersonalLedger(int port, HttpClient owner, HttpClient other, JdbcTemplate database) throws Exception {
+        String root = "/api/v1/finance";
+        String accounts = root + "/accounts";
+        String transactions = root + "/transactions";
+        String ownerCsrf = csrf(owner, port);
+        String cash = UUID.randomUUID().toString();
+        String savings = UUID.randomUUID().toString();
+        String yen = UUID.randomUUID().toString();
+        String foreign = UUID.randomUUID().toString();
+        String cashRequest = "{\"requestId\":\"" + cash + "\",\"name\":\"Cash\",\"currency\":\"INR\"}";
+        assertEquals(401, get(port, root + "/ledger").statusCode());
+        assertEquals(403, post(owner, port, accounts, "application/json", cashRequest, null).statusCode());
+        assertEquals(201, post(owner, port, accounts, "application/json", cashRequest, ownerCsrf).statusCode());
+        assertEquals(201, post(owner, port, accounts, "application/json", cashRequest, ownerCsrf).statusCode());
+        assertEquals(409, post(owner, port, accounts, "application/json", cashRequest.replace("Cash", "Other"), ownerCsrf).statusCode());
+        assertEquals(201, post(owner, port, accounts, "application/json",
+                cashRequest.replace(cash, savings).replace("Cash", "Savings"), ownerCsrf).statusCode());
+        assertEquals(201, post(owner, port, accounts, "application/json",
+                cashRequest.replace(cash, yen).replace("Cash", "Yen").replace("INR", "JPY"), ownerCsrf).statusCode());
+        assertEquals(201, post(other, port, accounts, "application/json",
+                cashRequest.replace(cash, foreign).replace("Cash", "Other account"), csrf(other, port)).statusCode());
+
+        String income = """
+                {"requestId":"%s","kind":"INCOME","toAccountId":"%s","amount":"100.10","note":"Fixture income"}
+                """.formatted(UUID.randomUUID(), cash);
+        assertEquals(201, post(owner, port, transactions, "application/json", income, ownerCsrf).statusCode());
+        String expense = """
+                {"requestId":"%s","kind":"EXPENSE","fromAccountId":"%s","amount":"0.20"}
+                """.formatted(UUID.randomUUID(), cash);
+        assertEquals(201, post(owner, port, transactions, "application/json", expense, ownerCsrf).statusCode());
+        assertEquals(422, post(owner, port, transactions, "application/json", income.replace("100.10", "0.001"), ownerCsrf).statusCode());
+        assertEquals(422, post(owner, port, transactions, "application/json", income.replace(cash, yen), ownerCsrf).statusCode());
+        assertEquals(404, post(owner, port, transactions, "application/json", income.replace(cash, foreign), ownerCsrf).statusCode());
+
+        String transfer = """
+                {"requestId":"%s","kind":"TRANSFER","fromAccountId":"%s","toAccountId":"%s","amount":"25.40"}
+                """.formatted(UUID.randomUUID(), cash, savings);
+        assertEquals(422, post(owner, port, transactions, "application/json", transfer.replace(savings, yen), ownerCsrf).statusCode());
+        var request = HttpRequest.newBuilder(uri(port, transactions)).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json").header("X-CSRF-TOKEN", ownerCsrf)
+                .POST(HttpRequest.BodyPublishers.ofString(transfer)).build();
+        var first = owner.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        var second = owner.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, first.get().statusCode(), first.get().body());
+        assertEquals(201, second.get().statusCode(), second.get().body());
+        assertEquals(first.get().body(), second.get().body());
+        assertEquals(409, post(owner, port, transactions, "application/json", transfer.replace("25.40", "26.40"), ownerCsrf).statusCode());
+
+        var response = get(owner, port, root + "/ledger");
+        assertEquals(200, response.statusCode());
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        var json = JsonMapper.builder().build();
+        var ledger = json.readTree(response.body());
+        assertEquals(3, ledger.get("accounts").size());
+        assertEquals("74.50", ledger.at("/accounts/0/balance").asString());
+        assertEquals("25.40", ledger.at("/accounts/1/balance").asString());
+        assertEquals("0", ledger.at("/accounts/2/balance").asString());
+        assertEquals(3, ledger.get("recentTransactions").size());
+        var foreignLedger = json.readTree(get(other, port, root + "/ledger").body());
+        assertEquals(1, foreignLedger.get("accounts").size());
+        assertEquals(foreign, foreignLedger.at("/accounts/0/id").asString());
+        assertEquals(0, foreignLedger.get("recentTransactions").size());
+        assertEquals(0, database.queryForObject("""
+                SELECT count(*) FROM (
+                    SELECT workspace_id, transaction_id, currency FROM lifeos.finance_postings
+                    GROUP BY workspace_id, transaction_id, currency
+                    HAVING count(*) <> 2 OR sum(amount) <> 0
+                ) unbalanced
+                """, Integer.class));
+        assertEquals(3, database.queryForObject("""
+                SELECT count(*) FROM lifeos.audit_events
+                WHERE action = 'finance.transaction.post' AND summary = '{}'::jsonb
+                """, Integer.class));
     }
 
     private int releaseReviewerPublishGrants(JdbcTemplate database) {

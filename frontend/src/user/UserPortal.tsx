@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FeedbackPanel } from '../feedback/FeedbackPanel';
+import { LedgerPanel } from '../finance/LedgerPanel';
 import { SessionPanel } from '../identity/SessionPanel';
 import type { Profile } from '../identity/api';
 import { ModulesPanel } from '../modules/ModulesPanel';
@@ -20,6 +21,7 @@ export function UserPortal({ profile, disabled, onEndAll }: {
       <ModulesPanel key={workspace.id} workspace={workspace.id} workspaceLabel={workspace.name}
         userId={profile.id} personal={workspace.kind === 'PERSONAL'}
         writable={workspace.kind === 'PERSONAL' || workspace.canWriteRecords === true} />
+      <LedgerPanel key={profile.id} disabled={disabled} />
       <FeedbackPanel />
       <WorkspacePanel userId={profile.id} disabled={disabled} onOpen={setWorkspace} />
       <SessionPanel disabled={disabled} onEndAll={onEndAll} />

@@ -1,5 +1,15 @@
 # Project status
 
+## Phase 7 personal ledger — 2026-12-22
+
+The first FIN increment adds **Personal ledger** to the User portal. Users can create accounts, post income and expenses, transfer between accounts in the same currency, and see account balances and the 50 most recent transactions. The API resolves the signed-in user's personal workspace and accepts decimal amounts as strings. `GET /api/v1/finance/ledger` reads the ledger. `POST /api/v1/finance/accounts` and `POST /api/v1/finance/transactions` use a `requestId` to make retries idempotent.
+
+Flyway migration 19 adds accounts, transactions, and a postings view. Each transaction produces an equal positive and negative posting in one currency. The database constrains account references to the transaction's workspace and currency, and balances sum all posted entries. Audit events record successful operations with account or transaction IDs.
+
+Both builds passed, along with 11 backend tests on PostgreSQL 18.7 through schema 19, 3 frontend unit tests, and 25 Chromium tests. The live two-reader walkthrough also passed. It created an account, posted income, checked the exact balance, and confirmed isolation from the second reader. PostgreSQL checks covered balanced postings, currency precision, foreign account IDs, transaction conflicts, and concurrent retries. The ledger was checked at phone and desktop widths. npm audit reported zero vulnerabilities.
+
+The personal ledger is verified locally. Reversals, budgets, reports, savings, loans, recurring transactions, and import and export remain open. The last recorded production release is `540c698`.
+
 ## Phase 6 configuration import and export — 2026-12-22
 
 The first C03 increment adds configuration files to Module Studio. A user with `module.configure` can download the open saved draft or the active published definition when there is no draft. The version 1 file contains the module key and definition. Import previews accept JSON up to 512 KiB, validate the definition on the server, and load it into the editor. Copying to a different module key retargets self-referencing relationships to that key.
