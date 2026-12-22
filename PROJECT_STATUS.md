@@ -1,5 +1,13 @@
 # Project status
 
+## Phases 3–5 verification rerun — 2026-12-22
+
+A clean export of `2ca7293` passed both builds and all 38 tests. `scripts/verify.sh` passed 11 backend tests against PostgreSQL 18.7 through schema 18, 3 frontend unit tests, and 23 Chromium tests. `scripts/verify-live.sh` passed the two-reader Reading Tracker walkthrough and verified that the backend process and build fingerprints held through publication and rollback.
+
+An isolated Nginx gateway served the built User portal with the expected manifest type and cache headers. Chromium reported zero installability errors and confirmed the public offline fallback and cache contents. npm audit reported zero vulnerabilities, and the cached Trivy scan reported zero high or critical findings in the backend JAR.
+
+The production gateway and backend were observed healthy on `540c698`. Deployment of the Phase 3–5 build and a signed-in production HTTPS walkthrough remain pending.
+
 ## Phases 3–5 local acceptance — 2026-12-21
 
 Phase 3 adds published settings for owner-only records and fields. Workspace roles still govern access to the module, and only record owners can write their records. The server applies visibility to record lists, details, search, exact filters, and relationship targets. Publication checks existing cross-owner links before enabling owner-only records, and rollback checks whether it would expose protected data. Older definitions retain their existing visibility defaults.

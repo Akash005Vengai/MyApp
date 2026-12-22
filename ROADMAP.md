@@ -1,5 +1,7 @@
 # Implementation backlog
 
+**December 22 verification.** Phases 3–5 passed a clean rebuild, all 38 tests, and the packaged PWA checks through an isolated Nginx gateway. Production deployment remains pending. [Verification results](PROJECT_STATUS.md#phases-35-verification-rerun--2026-12-22)
+
 **Phase 5 passed local acceptance.** Search and typed filters respect record visibility, the module preference is saved per device, and the PWA passed installability and offline-cache checks. The two-reader feedback-to-publication walkthrough passed with the same build artifacts. [Verification and deployment status](PROJECT_STATUS.md#phases-35-local-acceptance--2026-12-21)
 
 **Phase 4 passed local acceptance.** Module Studio configures module navigation and compares a saved draft with the active version. The live walkthrough covered creation, stale draft rejection, review, publication, and compatible rollback. [Verification](PROJECT_STATUS.md#phases-35-local-acceptance--2026-12-21)
